@@ -398,25 +398,25 @@
   .input-row input::placeholder{ color: var(--ink-soft); }
 
   .mini-toggle{
-    display: flex; align-items: center; gap: 8px;
-    margin-top: 10px; cursor: pointer; user-select: none;
-    font-size: 12px; color: var(--ink-soft);
+    display: flex; align-items: center; gap: 12px;
+    min-height: 44px; cursor: pointer; user-select: none;
+    font-size: 13px; color: var(--ink);
   }
   .mini-toggle input{ position: absolute; opacity: 0; pointer-events: none; }
   .mini-toggle-box{
-    width: 30px; height: 17px; border-radius: 999px; flex-shrink: 0;
+    width: 44px; height: 26px; border-radius: 999px; flex-shrink: 0;
     border: var(--border-soft); background: var(--card);
     position: relative; transition: background-color .15s ease;
   }
   .mini-toggle-box::after{
-    content: ''; position: absolute; top: 1px; left: 1px;
-    width: 9px; height: 9px; border-radius: 50%;
-    background: var(--ink); transition: left .15s ease;
+    content: ''; position: absolute; top: 2px; left: 2px;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: var(--ink); transition: left .15s ease, background-color .15s ease;
   }
   .mini-toggle input:checked + .mini-toggle-box{ background: var(--blue); }
-  .mini-toggle input:checked + .mini-toggle-box::after{ left: 14px; background: var(--toggle-knob); }
-  .mini-toggle input:focus-visible + .mini-toggle-box{ box-shadow: 0 0 0 3px var(--blue); }
-  .mini-toggle-note{ opacity: .75; }
+  .mini-toggle input:checked + .mini-toggle-box::after{ left: 20px; background: var(--on-pastel); }
+  .mini-toggle input:focus-visible + .mini-toggle-box{ box-shadow: 0 0 0 3px var(--blue-strong); }
+  .mini-toggle-note{ color: var(--ink-soft); font-size: 11.5px; }
 
   .btn-fetch{
     font-weight: 700;
@@ -1557,15 +1557,34 @@
 
   /* Modal umum (Tentang / Lapor) */
   .simple-sheet{ max-width: 560px; }
+  .simple-sheet .info-sheet-title{ font-size: 19px; margin-bottom: 12px; }
   .simple-sheet p{ font-size: 14px; line-height: 1.65; color: var(--ink); margin: 0 0 14px; }
   .simple-sheet .muted{ color: var(--ink-soft); font-size: 12.5px; }
-  .simple-sheet ul{ margin: 0 0 16px; padding-left: 20px; font-size: 13.5px; line-height: 1.7; }
-  .simple-sheet .sheet-link{
-    display: inline-flex; align-items: center; min-height: 44px;
-    padding: 8px 16px; margin: 0 8px 8px 0;
-    background: var(--blue); color: var(--on-pastel);
-    border-radius: 10px; text-decoration: none; font-weight: 700; font-size: 13px;
+  .simple-sheet ul{
+    margin: 0 0 18px; padding: 0; list-style: none;
+    display: grid; gap: 8px;
   }
+  .simple-sheet li{
+    position: relative; padding-left: 18px;
+    font-size: 13.5px; line-height: 1.6; color: var(--ink);
+  }
+  .simple-sheet li::before{
+    content: ''; position: absolute; left: 0; top: .65em;
+    width: 7px; height: 7px; border-radius: 50%; background: var(--pink-deep);
+  }
+  .sheet-actions{ display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 18px; }
+  .simple-sheet .sheet-link{
+    display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: 10px 16px;
+    border-radius: 10px; text-decoration: none;
+    font-weight: 700; font-size: 13px; letter-spacing: 0;
+  }
+  .simple-sheet .sheet-link.primary{ background: var(--cta-green); color: var(--on-primary); }
+  .simple-sheet .sheet-link.secondary{
+    background: var(--card); color: var(--ink); border: var(--border-soft);
+  }
+  .simple-sheet .sheet-link:hover{ filter: brightness(.96); }
+  .simple-sheet .btn-close{ margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -1754,8 +1773,10 @@
         <li>Tersedia juga versi Android dengan fitur pembaca dan cadangan data.</li>
       </ul>
       <p class="muted">Versi web memakai Cloudflare Pages + Worker. Versi Android dibagikan lewat halaman rilis repo ini.</p>
-      <a class="sheet-link" href="https://github.com/Mochizhouuu/Trial-Fetch/releases" target="_blank" rel="noopener noreferrer">Unduh aplikasi Android</a>
-      <a class="sheet-link" href="https://github.com/Mochizhouuu/Trial-Fetch" target="_blank" rel="noopener noreferrer">Repositori</a>
+      <div class="sheet-actions">
+        <a class="sheet-link primary" href="https://github.com/Mochizhouuu/Trial-Fetch/releases" target="_blank" rel="noopener noreferrer">Unduh aplikasi Android</a>
+        <a class="sheet-link secondary" href="https://github.com/Mochizhouuu/Trial-Fetch" target="_blank" rel="noopener noreferrer">Repositori</a>
+      </div>
       <button type="button" class="btn-close" id="about-close">Tutup</button>
     </div>
   </div>
@@ -1765,7 +1786,9 @@
       <div class="info-sheet-title">Lapor masalah</div>
       <p>Ketemu sumber rusak, gambar gagal diunduh, atau ada saran? Kirim laporan lewat GitHub Issues — riwayatnya terbuka dan tidak ada data yang dikirim ke server kami.</p>
       <p class="muted">Sebelum melapor, sertakan nama sumber, URL yang dipakai, dan perkiraan waktu kejadian.</p>
-      <a class="sheet-link" id="report-link" href="https://github.com/Mochizhouuu/Trial-Fetch/issues/new" target="_blank" rel="noopener noreferrer">Buka GitHub Issues</a>
+      <div class="sheet-actions">
+        <a class="sheet-link primary" id="report-link" href="https://github.com/Mochizhouuu/Trial-Fetch/issues/new" target="_blank" rel="noopener noreferrer">Buka GitHub Issues</a>
+      </div>
       <button type="button" class="btn-close" id="report-close">Tutup</button>
     </div>
   </div>
