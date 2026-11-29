@@ -2866,6 +2866,37 @@
 
     function getSourceConfig(source) {
       const configs = {
+        // Baozimh: chapter /comic/chapter/{slug}/{section}_{slot}.html,
+        // series /comic/{slug}. Worker menerima keduanya.
+        baozimh: {
+          name: 'Baozimh',
+          referer: 'https://appgb.baozimh.com/',
+          extractId: (input) => {
+            const match = input.match(/(?:twmanga\.com|baozimh\.com)\/(?:comic\/chapter|baozimhapp\/comic\/chapter)\/([^/]+)\/([^/?#]+)\.html/);
+            return match ? `${match[1]}/${match[2]}` : null;
+          },
+          buildUrl: (id, input) => input
+        },
+        goodtoon: {
+          name: 'GoodToon',
+          referer: 'https://www.goodtoon005.com/',
+          dynamicReferer: true,
+          extractId: (input) => {
+            const match = input.match(/\/manga\/([^/]+)\/(?:chapter-)?(\d+)\/?/);
+            if (match) return `${match[1]}/${match[2]}`;
+            return null;
+          },
+          buildUrl: (id, input) => input
+        },
+        wmanhua: {
+          name: 'Wmanhua',
+          referer: 'https://www.wmanhua.com/',
+          extractId: (input) => {
+            const match = input.match(/wmanhua\.com\/chapter\/(\d+)-(\d+)\.html/);
+            return match ? `${match[1]}-${match[2]}` : null;
+          },
+          buildUrl: (id, input) => input
+        },
         // HipMH (m.hipmh.com) — pengganti Koudaimh (Nov 2026). Semua data
         // lewat API JSON worker (handleHipmhUrl), bukan scrape HTML: URL
         // apa pun dari hipmh dikirim apa adanya; extractId hanya validasi
