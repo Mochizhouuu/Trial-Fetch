@@ -956,6 +956,18 @@
   .series-sheet-count{ margin: 0 0 14px; }
   /* Kendali urutan: kecil, menyatu dengan daftar chapter, bukan blok
      tersendiri di bagian atas modal. */
+  .data-tools{
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .data-note{
+    margin: 0 0 22px;
+    font-size: 12px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+
   .series-sort-row{
     display: flex;
     justify-content: flex-end;
@@ -1651,13 +1663,20 @@
   </section>
 
   <section class="tab-page" id="page-simpan" role="tabpanel" aria-label="Series tersimpan">
+  <div class="data-tools" id="data-tools">
+    <button type="button" class="btn-bulk" id="export-btn">Ekspor data</button>
+    <button type="button" class="btn-bulk" id="import-btn">Impor data</button>
+    <input type="file" id="import-file" accept="application/json,.json" hidden>
+  </div>
+  <p class="data-note">Cadangkan daftar series &amp; pengaturan ke file JSON. Data tetap di perangkatmu.</p>
+
   <div class="queue-head" id="saved-head" style="display:none">
     <span>Series Tersimpan</span>
     <span class="queue-count" id="saved-count">0</span>
   </div>
 
   <div class="chapter-list" id="saved-list" style="margin-bottom:26px"></div>
-  <div class="tab-hint" id="saved-hint">Belum ada series tersimpan.<br>Buka sebuah series, lalu tekan 💾 Simpan series ini.</div>
+  <div class="tab-hint" id="saved-hint">Belum ada series tersimpan.<br>Buka sebuah series, lalu tekan tombol Simpan series ini.</div>
   </section>
 
   <section class="tab-page" id="page-antrean" role="tabpanel" aria-label="Antrean chapter">
@@ -2759,6 +2778,69 @@
     });
 
     renderSavedSeries();
+
+    // ============================================================
+    // EKSPOR / IMPOR DATA (cadangan lokal)
+    // ============================================================
+    const BACKUP_KEYS = ['tf-saved-series', 'tf-theme', 'tf-baozimh-crop'];
+    const exportBtn = document.getElementById('export-btn');
+    const importBtn = document.getElementById('import-btn');
+    const importFile = document.getElementById('import-file');
+
+    exportBtn.addEventListener('click', () => {
+      const payload = { app: 'Trial Fetch', version: 1, exportedAt: new Date().toISOString(), data: {} };
+      for (const key of BACKUP_KEYS) {
+        const raw = localStorage.getItem(key);
+        if (raw !== null) payload.data[key] = raw;
+      }
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `trial-fetch-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast('success', 'Data diekspor ke file JSON.', 2500);
+    });
+
+    importBtn.addEventListener('click', () => importFile.click());
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files && importFile.files[0];
+      importFile.value = '';
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || parsed.app !== 'Trial Fetch' || !parsed.data || typeof parsed.data !== 'object') {
+          throw new Error('Format file tidak dikenali.');
+        }
+        let restored = 0;
+        for (const key of BACKUP_KEYS) {
+          if (!(key in parsed.data)) continue;
+          const value = parsed.data[key];
+          if (typeof value !== 'string') continue;
+          if (key === 'tf-saved-series') {
+            const list = JSON.parse(value);
+            if (!Array.isArray(list) || !list.every(s => s && typeof s.url === 'string')) continue;
+          }
+          if (key === 'tf-theme' && value !== 'light' && value !== 'dark') continue;
+          if (key === 'tf-baozimh-crop' && value !== '0' && value !== '1') continue;
+          localStorage.setItem(key, value);
+          restored++;
+        }
+        if (!restored) throw new Error('Tidak ada data yang bisa dipulihkan.');
+        renderSavedSeries();
+        updateTabBadges();
+        const theme = localStorage.getItem('tf-theme') === 'dark' ? 'dark' : 'light';
+        applyTheme(theme);
+        const crop = localStorage.getItem('tf-baozimh-crop');
+        if (crop === '0' || crop === '1') baozimhCropToggle.checked = crop === '1';
+        showToast('success', `${restored} data berhasil dipulihkan.`, 2500);
+      } catch (err) {
+        showToast('error', 'Gagal mengimpor: ' + err.message, 3500);
+      }
+    });
 
     // ============================================================
     // TAB NAVIGASI (Ambil / Cari / Tersimpan / Antrean)
