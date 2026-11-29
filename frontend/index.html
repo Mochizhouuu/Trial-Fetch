@@ -224,6 +224,8 @@
   }
   #theme-toggle{ background: var(--blue); color: var(--on-accent); }
   #info-btn{ background: var(--yellow); color: var(--on-accent); }
+  #about-btn{ background: var(--purple); color: var(--on-accent); }
+  #report-btn{ background: var(--pink); color: var(--on-accent); }
   /* Ikon mengikuti tema, bukan diganti teks/emoji oleh JS. */
   #theme-toggle .icon-sun{ display: none; }
   [data-theme="dark"] #theme-toggle .icon-sun{ display: block; }
@@ -1557,7 +1559,21 @@
 
   /* Modal umum (Tentang / Lapor) */
   .simple-sheet{ max-width: 560px; }
-  .simple-sheet .info-sheet-title{ font-size: 19px; margin-bottom: 12px; }
+  .simple-sheet .info-sheet-title{ font-size: 19px; margin: 0; }
+  .sheet-head{
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 14px;
+  }
+  .sheet-close{
+    width: 44px; height: 44px; flex: 0 0 44px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; border: none; box-shadow: none;
+    color: var(--ink-soft);
+  }
+  .sheet-close svg{
+    width: 20px; height: 20px;
+    fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  }
   .simple-sheet p{ font-size: 14px; line-height: 1.65; color: var(--ink); margin: 0 0 14px; }
   .simple-sheet .muted{ color: var(--ink-soft); font-size: 12.5px; }
   .simple-sheet ul{
@@ -1579,7 +1595,7 @@
     border-radius: 10px; text-decoration: none;
     font-weight: 700; font-size: 13px; letter-spacing: 0;
   }
-  .simple-sheet .sheet-link.primary{ background: var(--cta-green); color: var(--on-primary); }
+  .simple-sheet .sheet-link.primary{ background: var(--green); color: var(--on-pastel); }
   .simple-sheet .sheet-link.secondary{
     background: var(--card); color: var(--ink); border: var(--border-soft);
   }
@@ -1765,7 +1781,12 @@
 
   <div class="info-overlay" id="about-overlay">
     <div class="info-sheet simple-sheet" role="dialog" aria-modal="true" aria-label="Tentang Trial Fetch">
-      <div class="info-sheet-title">Tentang Trial Fetch</div>
+      <div class="sheet-head">
+        <div class="info-sheet-title">Tentang Trial Fetch</div>
+        <button type="button" class="sheet-close" id="about-close" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
       <p>Ambil dan unduh chapter komik dari berbagai sumber, langsung di browser. Tidak perlu akun; data tersimpan di perangkatmu sendiri.</p>
       <ul>
         <li>Paste URL series atau chapter di menu Ambil, atau cari judul di menu Cari.</li>
@@ -1777,19 +1798,22 @@
         <a class="sheet-link primary" href="https://github.com/Mochizhouuu/Trial-Fetch/releases" target="_blank" rel="noopener noreferrer">Unduh aplikasi Android</a>
         <a class="sheet-link secondary" href="https://github.com/Mochizhouuu/Trial-Fetch" target="_blank" rel="noopener noreferrer">Repositori</a>
       </div>
-      <button type="button" class="btn-close" id="about-close">Tutup</button>
     </div>
   </div>
 
   <div class="info-overlay" id="report-overlay">
     <div class="info-sheet simple-sheet" role="dialog" aria-modal="true" aria-label="Lapor masalah">
-      <div class="info-sheet-title">Lapor masalah</div>
+      <div class="sheet-head">
+        <div class="info-sheet-title">Lapor masalah</div>
+        <button type="button" class="sheet-close" id="report-close" aria-label="Tutup">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
       <p>Ketemu sumber rusak, gambar gagal diunduh, atau ada saran? Kirim laporan lewat GitHub Issues — riwayatnya terbuka dan tidak ada data yang dikirim ke server kami.</p>
       <p class="muted">Sebelum melapor, sertakan nama sumber, URL yang dipakai, dan perkiraan waktu kejadian.</p>
       <div class="sheet-actions">
         <a class="sheet-link primary" id="report-link" href="https://github.com/Mochizhouuu/Trial-Fetch/issues/new" target="_blank" rel="noopener noreferrer">Buka GitHub Issues</a>
       </div>
-      <button type="button" class="btn-close" id="report-close">Tutup</button>
     </div>
   </div>
 
