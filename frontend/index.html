@@ -948,22 +948,31 @@
     min-height: 26px;
     margin: 0 0 6px;
   }
-  .btn-sort{
-    width: auto;
-    min-height: 30px;
+  .sort-segment{
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    background: var(--card);
+    border: var(--border-soft);
+    border-radius: 999px;
+  }
+  .sort-option{
+    min-height: 26px;
+    padding: 3px 12px;
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 700;
     letter-spacing: 0;
-    color: var(--ink-soft);
+    color: var(--ink);
     background: transparent;
     border: none;
     box-shadow: none;
-    border-radius: 8px;
-    padding: 4px 10px;
+    border-radius: 999px;
     white-space: nowrap;
   }
-  .btn-sort:hover{ background: var(--card); color: var(--ink); }
-  .btn-sort:active{ transform: translateY(1px); }
+  .sort-option:hover{ color: var(--ink); background: var(--card-light); }
+  .sort-option.active{ background: var(--blue); color: var(--on-pastel); }
+  .sort-option:active{ transform: translateY(1px); }
 
   .series-bulk-row{
     display: flex;
@@ -1600,7 +1609,10 @@
       <button type="button" class="btn-save-series" id="series-save" style="display:none">Simpan series ini</button>
 
       <div class="series-sort-row" id="series-sort-row" style="display:none">
-        <button type="button" class="btn-sort" id="series-sort">Terlama dulu</button>
+        <div class="sort-segment" role="group" aria-label="Urutan chapter">
+          <button type="button" class="sort-option active" id="sort-asc" aria-pressed="true">Terlama</button>
+          <button type="button" class="sort-option" id="sort-desc" aria-pressed="false">Terbaru</button>
+        </div>
       </div>
 
       <div class="series-chapter-list" id="series-chapter-list" role="group" aria-label="Daftar chapter yang bisa dipilih">
@@ -1869,7 +1881,8 @@
     const seriesTitle = document.getElementById('series-title');
     const seriesCount = document.getElementById('series-count');
     const seriesSortRow = document.getElementById('series-sort-row');
-    const seriesSortBtn = document.getElementById('series-sort');
+    const sortAscBtn = document.getElementById('sort-asc');
+    const sortDescBtn = document.getElementById('sort-desc');
     const seriesRangeRow = document.getElementById('series-range-row');
     const seriesRangeFrom = document.getElementById('series-range-from');
     const seriesRangeTo = document.getElementById('series-range-to');
@@ -1963,10 +1976,18 @@
 
     function updateSeriesSortLabel(){
       const asc = seriesSortOrder === 'asc';
-      seriesSortBtn.textContent = asc ? 'Terlama dulu' : 'Terbaru dulu';
-      seriesSortBtn.setAttribute('aria-label', asc
-        ? 'Urutan chapter terlama dulu. Klik untuk membalik.'
-        : 'Urutan chapter terbaru dulu. Klik untuk membalik.');
+      sortAscBtn.classList.toggle('active', asc);
+      sortDescBtn.classList.toggle('active', !asc);
+      sortAscBtn.setAttribute('aria-pressed', String(asc));
+      sortDescBtn.setAttribute('aria-pressed', String(!asc));
+    }
+
+    function setSeriesSortOrder(order){
+      if (order === seriesSortOrder) return;
+      seriesSortOrder = order;
+      updateSeriesSortLabel();
+      renderChapterRows();
+      showToast('info', order === 'asc' ? 'Urutan: terlama dulu' : 'Urutan: terbaru dulu', 2000);
     }
 
     // Render ulang daftar sesuai seriesSortOrder. Checkbox memakai dataset.idx
@@ -2018,12 +2039,8 @@
       updateSeriesConfirmLabel();
     }
 
-    seriesSortBtn.addEventListener('click', () => {
-      seriesSortOrder = seriesSortOrder === 'asc' ? 'desc' : 'asc';
-      updateSeriesSortLabel();
-      renderChapterRows();
-      showToast('info', seriesSortOrder === 'asc' ? 'Urutan: terlama dulu' : 'Urutan: terbaru dulu', 2000);
-    });
+    sortAscBtn.addEventListener('click', () => setSeriesSortOrder('asc'));
+    sortDescBtn.addEventListener('click', () => setSeriesSortOrder('desc'));
 
     function renderSeriesChapters(comicId, chapters, source){
       seriesChapters = chapters;
