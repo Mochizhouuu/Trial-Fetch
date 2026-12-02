@@ -1490,7 +1490,23 @@ export default {
       pageHeaders.set("Referer", targetUrl.origin + "/");
 
       try {
-        const html = await fetchGoodtoonHtml(targetUrl.toString(), pageHeaders);
+        let html;
+        try {
+          html = await fetchGoodtoonHtml(targetUrl.toString(), pageHeaders);
+        } catch (e) {
+          // HTML chapter besar & sering kena 429 di Jina. Versi markdown
+          // jauh lebih kecil tapi tetap memuat semua URL gambar.
+          const mdUrl = "https://r.jina.ai/http://" + targetUrl.href.replace(/^https?:\/\//, "");
+          const mdRes = await safeFetch(mdUrl, { method: "GET", headers: new Headers({ "User-Agent": "Mozilla/5.0" }) });
+          if (!mdRes.ok) throw e;
+          const md = await mdRes.text();
+          const urls = [...new Set([...md.matchAll(/https:\/\/img\.goodtoon[^"'\s)]+/g)].map((m) => m[0]))];
+          if (!urls.length) throw e;
+          const titleM = md.match(/^Title:\s*(.+)$/m);
+          const safeTitle = titleM ? titleM[1].replace(/</g, "&lt;").replace(/>/g, "&gt;") : "";
+          html = `<title>${safeTitle}</title>` +
+            urls.map((u) => `<img class="wp-manga-chapter-img" data-src="${u}">`).join("");
+        }
 
         const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
         const pageTitle = titleMatch ? titleMatch[1].trim() : "";
