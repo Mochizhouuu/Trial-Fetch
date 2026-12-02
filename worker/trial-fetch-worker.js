@@ -3001,8 +3001,10 @@ export default {
     // CDN Rumanhua / Manwang (Nov 2026): host numerik .xyz (mis. dmw.546457.xyz).
     // Pola: {subdomain}.{nomor}.xyz — tidak butuh referer, tapi kalau 403
     // coba fallback dengan referer https://www.rumanhua.org/.
-    const isNumeralCdn = /^\d+\.\d+\.xyz$/i.test(targetUrl.hostname) ||
-                         targetUrl.hostname.match(/\d+\.\d+\.xyz$/i);
+    // Pola {subdomain}.{nomor}.xyz (mis. dmw.546457.xyz). Test kedua
+    // (endsWith) yang benar; test pertama (fullmatch tanpa subdomain)
+    // sengaja longgar karena host numerik murni juga boleh.
+    const isNumeralCdn = targetUrl.hostname.match(/\d+\.\d+\.xyz$/i) !== null;
 
     const headers = new Headers();
     // Koudaimh memuat gambar chapter-nya dengan referrerpolicy="no-referrer"
@@ -3063,14 +3065,15 @@ export default {
         response = await safeFetch(targetUrl.toString(), { method: "GET", headers });
       }
 
-      // CDN GoodToon memblokir IP egress Cloudflare (403) — header/origin
-      // tidak berpengaruh, jadi satu-satunya jalur alternatif adalah proxy
-      // pihak ketiga. translate.google.com/translate?u= 302-redirect ke
-      // *.translate.goog (subdomain resmi Google) yang mengembalikan byte
-      // gambar apa adanya (JPEG valid, sudah diverifikasi). safeFetch ikut
-      // redirect-nya dan memvalidasi tiap hop terhadap allowlist (lihat
-      // "translate.goog" di ALLOWED_HOST_SUFFIXES).
-      if (!response.ok && isGoodtoonCdn && [401, 403, 429].includes(response.status)) {
+      // CDN GoodToon & Rumanhua memblokir IP egress Cloudflare (403) —
+      // header/origin tidak berpengaruh (sudah diverifikasi: fetch langsung
+      // dari IP non-Cloudflare tetap 200), jadi satu-satunya jalur alternatif
+      // adalah proxy pihak ketiga. translate.google.com/translate?u= 302
+      // redirect ke *.translate.goog (subdomain resmi Google) yang
+      // mengembalikan byte gambar apa adanya (JPEG/webp valid, diverifikasi).
+      // safeFetch mengikuti redirect & memvalidasi tiap hop terhadap
+      // allowlist (lihat "translate.goog" di ALLOWED_HOST_SUFFIXES).
+      if (!response.ok && (isGoodtoonCdn || isNumeralCdn) && [401, 403, 429].includes(response.status)) {
         if (response.body) { try { await response.body.cancel(); } catch {} }
         const proxyRes = await safeFetch(
           "https://translate.google.com/translate?u=" + encodeURIComponent(targetUrl.toString()),
