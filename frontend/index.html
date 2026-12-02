@@ -3471,7 +3471,14 @@
 
       const dlBtn = row.querySelector('.btn-dl-mini');
       dlBtn.style.display = '';
-      dlBtn.addEventListener('click', () => downloadChapter(row));
+      dlBtn.addEventListener('click', () => {
+        Promise.resolve(downloadChapter(row)).catch((err) => {
+          const msg = (err && err.message) ? err.message : String(err);
+          updateChip(row, { status: 'gagal: ' + msg, statusClass: 'error', error: true });
+          showToast('error', 'Gagal mengunduh: ' + msg, 5000);
+          console.error('Trial Fetch download error:', err);
+        });
+      });
     }
 
     // ============================================================
@@ -3719,7 +3726,20 @@
 
         if (currentGeneration !== queueGeneration) return;
 
-        saveAs(zipBlob, zipName);
+        // FileSaver kadang diblokir browser HP (user activation hilang
+        // setelah await panjang). Fallback: anchor download dengan Blob URL.
+        try {
+          saveAs(zipBlob, zipName);
+        } catch (e) {
+          const url = URL.createObjectURL(zipBlob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = zipName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        }
 
         updateChip(row, { status: 'selesai', statusClass: 'done', percent: 100 });
         // Ringkasan potong banner (khusus Baozimh, toggle aktif, ada yang diproses).
