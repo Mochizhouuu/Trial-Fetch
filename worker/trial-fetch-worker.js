@@ -3065,15 +3065,21 @@ export default {
         response = await safeFetch(targetUrl.toString(), { method: "GET", headers });
       }
 
-      // CDN GoodToon & Rumanhua memblokir IP egress Cloudflare (403) —
-      // header/origin tidak berpengaruh (sudah diverifikasi: fetch langsung
-      // dari IP non-Cloudflare tetap 200), jadi satu-satunya jalur alternatif
-      // adalah proxy pihak ketiga. translate.google.com/translate?u= 302
-      // redirect ke *.translate.goog (subdomain resmi Google) yang
-      // mengembalikan byte gambar apa adanya (JPEG/webp valid, diverifikasi).
-      // safeFetch mengikuti redirect & memvalidasi tiap hop terhadap
-      // allowlist (lihat "translate.goog" di ALLOWED_HOST_SUFFIXES).
-      if (!response.ok && (isGoodtoonCdn || isNumeralCdn) && [401, 403, 429].includes(response.status)) {
+      // CDN GoodToon memblokir IP egress Cloudflare (403) — header/origin
+      // tidak berpengaruh, jadi satu-satunya jalur alternatif adalah proxy
+      // pihak ketiga. translate.google.com/translate?u= 302-redirect ke
+      // *.translate.goog (subdomain resmi Google) yang mengembalikan byte
+      // gambar apa adanya (JPEG valid, sudah diverifikasi). safeFetch ikut
+      // redirect-nya dan memvalidasi tiap hop terhadap allowlist (lihat
+      // "translate.goog" di ALLOWED_HOST_SUFFIXES).
+      //
+      // CATATAN RUMANHUA (dmw.*.xyz): CDN-nya di belakang Cloudflare +
+      // CAPTCHA (sudah diverifikasi: fetch langsung, Google Translate, Jina,
+      // allorigins, corsproxy, weserv SEMUA ditolak 403/400). Tidak ada
+      // jalur proxy pihak ketiga yang bisa menembus — gambar Rumanhua hanya
+      // bisa diunduh kalau IP egress Cloudflare tidak sedang diblokir
+      // (intermitten). 403 Rumanhua = masalah upstream, bukan bug kode.
+      if (!response.ok && isGoodtoonCdn && [401, 403, 429].includes(response.status)) {
         if (response.body) { try { await response.body.cancel(); } catch {} }
         const proxyRes = await safeFetch(
           "https://translate.google.com/translate?u=" + encodeURIComponent(targetUrl.toString()),
