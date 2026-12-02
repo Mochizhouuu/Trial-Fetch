@@ -887,6 +887,24 @@ async function searchJjaptoon(request, reqUrl, query) {
 // Tiap hasil: <a href=".../manga/{slug}/" ... class="card"> — judul diambil
 // dari alt cover, fallback ke <div class="subject"> karena kartu pertama
 // memakai ikon platform (alt kosong) sebelum cover aslinya.
+// GoodToon sering menolak IP egress Cloudflare (403/502). Jina Reader
+// bisa mengembalikan HTML asli halaman, jadi dipakai sebagai fallback
+// terakhir. Gambar tetap diambil langsung dari CDN img.goodtoon*.
+async function fetchGoodtoonHtml(url, headers, method = "GET") {
+  try {
+    const res = await safeFetch(url, { method, headers });
+    if (res.ok) return await res.text();
+    if (res.body) { try { await res.body.cancel(); } catch (_) {} }
+  } catch (e) { /* coba fallback */ }
+  const jinaUrl = "https://r.jina.ai/http://" + url.replace(/^https?:\/\//, "");
+  const jinaHeaders = new Headers();
+  jinaHeaders.set("x-return-format", "html");
+  jinaHeaders.set("User-Agent", "Mozilla/5.0");
+  const fallback = await safeFetch(jinaUrl, { method: "GET", headers: jinaHeaders });
+  if (!fallback.ok) throw new Error(`HTTP ${fallback.status} pada fallback GoodToon`);
+  return await fallback.text();
+}
+
 async function searchGoodtoon(request, reqUrl, query) {
   const bases = [];
   const hostParam = (reqUrl.searchParams.get("host") || "").trim().toLowerCase();
@@ -908,12 +926,7 @@ async function searchGoodtoon(request, reqUrl, query) {
   let lastError = null;
   for (const base of bases) {
     try {
-      const res = await safeFetch(`${base}/?s=` + encodeURIComponent(query), { method: "GET", headers });
-      if (!res.ok) {
-        lastError = new Error(`HTTP ${res.status} pada ${base}`);
-        continue;
-      }
-      html = await res.text();
+      html = await fetchGoodtoonHtml(`${base}/?s=` + encodeURIComponent(query), headers);
       break;
     } catch (e) {
       lastError = e;
@@ -1435,9 +1448,7 @@ export default {
       pageHeaders.set("Referer", targetUrl.origin + "/");
 
       try {
-        const pageRes = await safeFetch(targetUrl.toString(), { method: "GET", headers: pageHeaders });
-        if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
-        const html = await pageRes.text();
+        const html = await fetchGoodtoonHtml(targetUrl.toString(), pageHeaders);
 
         const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
         const pageTitle = titleMatch ? titleMatch[1].trim() : "";
@@ -1699,13 +1710,27 @@ export default {
       pageHeaders.set("Referer", origin + "/");
 
       try {
-        const [ajaxRes, pageRes] = await Promise.all([
-          safeFetch(ajaxUrl, { method: "POST", headers: ajaxHeaders }),
-          safeFetch(targetUrl.toString(), { method: "GET", headers: pageHeaders })
-        ]);
-
-        if (!ajaxRes.ok) throw new Error(`HTTP ${ajaxRes.status} on chapter list ajax`);
-        const chaptersHtml = await ajaxRes.text();
+        const pageHtml = await fetchGoodtoonHtml(targetUrl.toString(), pageHeaders);
+        let chaptersHtml = "";
+        try {
+          chaptersHtml = await fetchGoodtoonHtml(ajaxUrl, ajaxHeaders, "POST");
+        } catch (e) {
+          // AJAX diblokir: daftar chapter ada di <option value="..."> pada
+          // halaman chapter terbaru.
+          const latestM = pageHtml.match(/class="btn-latest-ep"[^>]*href="([^"]+)"/i) ||
+                          pageHtml.match(/href="([^"]+)"[^>]*class="btn-latest-ep"/i);
+          const fallbackUrl = latestM ? latestM[1] : targetUrl.toString();
+          const chapHtml = await fetchGoodtoonHtml(fallbackUrl, pageHeaders);
+          const optRe = /<option value="([^"]+)"[^>]*>([^<]*)<\/option>/gi;
+          let om;
+          const opts = [];
+          while ((om = optRe.exec(chapHtml)) !== null) {
+            if (om[1].includes("/manga/")) {
+              opts.push(`<a href="${om[1]}">${om[2].trim()}</a>`);
+            }
+          }
+          chaptersHtml = opts.join("\n");
+        }
 
         const chapterLinkRe = /<a href="([^"]+)">\s*(?:<span class="up-badge-inline">UP<\/span>)?([^<]*)<\/a>/g;
         const chapters = [];
@@ -1742,8 +1767,7 @@ export default {
         let author = "";
         let status = "";
 
-        if (pageRes.ok) {
-          const pageHtml = await pageRes.text();
+        if (pageHtml) {
           const titleMatch = pageHtml.match(/<h1 class="summary-title">([^<]+)<\/h1>/i);
           if (titleMatch) comicTitle = titleMatch[1].trim();
 
