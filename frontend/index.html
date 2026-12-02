@@ -1664,7 +1664,7 @@
       <button type="button" class="btn-reset" id="reset-btn" aria-label="Reset dan kosongkan antrean">RESET</button>
     </div>
     <label class="mini-toggle" title="Potong banner atas/bawah 200px otomatis (khusus sumber Baozimh, OpenCV, 100% lokal)">
-      <input type="checkbox" id="baozimh-crop-toggle" checked />
+      <input type="checkbox" id="baozimh-crop-toggle" />
       <span class="mini-toggle-box" aria-hidden="true"></span>
       <span>Potong banner Baozimh otomatis <span class="mini-toggle-note" id="baozimh-crop-note"></span></span>
     </label>
@@ -1956,14 +1956,19 @@
       showToast('info', next === 'dark' ? 'Mode gelap aktif' : 'Mode terang aktif', 2200);
     });
 
-    // Toggle pemotong banner Baozimh — tersimpan lokal, default aktif.
+    // Toggle pemotong banner Baozimh — tersimpan lokal, default MATI.
+    // Engine OpenCV ±10 MB; di jaringan lambat bisa menahan unduh.
     const baozimhCropToggle = document.getElementById('baozimh-crop-toggle');
     const baozimhCropNote = document.getElementById('baozimh-crop-note');
     try {
       const savedCrop = localStorage.getItem('tf-baozimh-crop');
-      if (savedCrop === '0' || savedCrop === '1') baozimhCropToggle.checked = savedCrop === '1';
-    } catch(e) {}
-    if (baozimhCropNote) baozimhCropNote.textContent = '(OpenCV, lokal)';
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      const slowNetwork = conn && (conn.saveData || /2g|slow-2g|3g/.test(conn.effectiveType || ''));
+      baozimhCropToggle.checked = savedCrop === '1' && !slowNetwork;
+      if (baozimhCropNote) baozimhCropNote.textContent = '(opsional, unduh ±10 MB sekali aktif)';
+    } catch(e) {
+      baozimhCropToggle.checked = false;
+    }
     baozimhCropToggle.addEventListener('change', () => {
       try { localStorage.setItem('tf-baozimh-crop', baozimhCropToggle.checked ? '1' : '0'); } catch(e) {}
       showToast('info', baozimhCropToggle.checked ? 'Potong banner Baozimh: aktif' : 'Potong banner Baozimh: nonaktif — halaman disimpan utuh.', 2200);
@@ -3807,7 +3812,7 @@
 
     function isBannerCropEnabled() {
       const el = document.getElementById('baozimh-crop-toggle');
-      return el ? el.checked : true;
+      return el ? el.checked : false;
     }
 
     function bannerClamp01(v) {
@@ -3842,7 +3847,7 @@
           const s = document.createElement('script');
           s.async = true;
           s.src = url;
-          const timer = setTimeout(() => fail(), url.startsWith('http') ? 60000 : 8000);
+          const timer = setTimeout(() => fail(), 10000);
           const done = (ok) => {
             clearTimeout(timer);
             if (s.parentNode) s.parentNode.removeChild(s);
@@ -3869,7 +3874,7 @@
                 return;
               }
             } catch (_) { /* wasm belum siap */ }
-            if (++attempts > 200) { clearInterval(iv); next(); }
+            if (++attempts > 40) { clearInterval(iv); next(); }
           }, 100);
         };
         next();
