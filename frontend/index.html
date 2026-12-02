@@ -2360,7 +2360,9 @@
       const arabicMatch = t.match(/(\d+)/);
       if (arabicMatch) return parseInt(arabicMatch[1], 10);
 
-      const hanMatch = t.match(/第([零一二两三四五六七八九十百]+)[话話]/);
+      // "話/话" boleh tidak ada: judul seperti "第二十二 惡戰" tetap
+      // terbaca sebagai chapter 22, bukan chapter tanpa nomor.
+      const hanMatch = t.match(/第([零一二两三四五六七八九十百]+)[话話]?/);
       if (hanMatch) return chineseNumToInt(hanMatch[1]);
 
       return null;
