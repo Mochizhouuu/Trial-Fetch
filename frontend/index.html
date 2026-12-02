@@ -1664,7 +1664,7 @@
       <button type="button" class="btn-reset" id="reset-btn" aria-label="Reset dan kosongkan antrean">RESET</button>
     </div>
     <label class="mini-toggle" title="Potong banner atas/bawah 200px otomatis (khusus sumber Baozimh, OpenCV, 100% lokal)">
-      <input type="checkbox" id="baozimh-crop-toggle" />
+      <input type="checkbox" id="baozimh-crop-toggle" checked />
       <span class="mini-toggle-box" aria-hidden="true"></span>
       <span>Potong banner Baozimh otomatis <span class="mini-toggle-note" id="baozimh-crop-note"></span></span>
     </label>
@@ -1956,16 +1956,14 @@
       showToast('info', next === 'dark' ? 'Mode gelap aktif' : 'Mode terang aktif', 2200);
     });
 
-    // Toggle pemotong banner Baozimh — tersimpan lokal, default MATI.
-    // Engine OpenCV ±10 MB; di jaringan lambat bisa menahan unduh.
+    // Toggle pemotong banner Baozimh — tersimpan lokal, default AKTIF.
+    // Pemotong sekarang berbasis canvas, tidak memuat OpenCV 10 MB.
     const baozimhCropToggle = document.getElementById('baozimh-crop-toggle');
     const baozimhCropNote = document.getElementById('baozimh-crop-note');
     try {
       const savedCrop = localStorage.getItem('tf-baozimh-crop');
-      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
-      const slowNetwork = conn && (conn.saveData || /2g|slow-2g|3g/.test(conn.effectiveType || ''));
-      baozimhCropToggle.checked = savedCrop === '1' && !slowNetwork;
-      if (baozimhCropNote) baozimhCropNote.textContent = '(opsional, unduh ±10 MB sekali aktif)';
+      baozimhCropToggle.checked = savedCrop !== '0'; // default aktif; crop sekarang ringan
+      if (baozimhCropNote) baozimhCropNote.textContent = '(pemotong ringan, tanpa unduhan besar)';
     } catch(e) {
       baozimhCropToggle.checked = false;
     }
@@ -3618,24 +3616,19 @@
                   throw requestError;
                 }
                 let blob = await res.blob();
-                // AVIF tidak bisa dibuka di banyak galeri HP. Ubah ke JPEG
-                // supaya file di ZIP selalu bisa dibaca. Gagal konversi =
-                // pakai blob apa adanya, halaman tetap masuk ZIP.
-                if (blob.type === 'image/avif' || /\.avif$/i.test(url)) {
+                // Cek AVIF dari isi file, bukan MIME/ekstensi. Konversi ke
+                // JPEG supaya file .jpg benar-benar bisa dibuka galeri HP.
+                if (await isAvifBlob(blob)) {
                   try {
-                    const bmp = await createImageBitmap(blob);
-                    const canvas = document.createElement('canvas');
-                    canvas.width = bmp.width;
-                    canvas.height = bmp.height;
-                    canvas.getContext('2d').drawImage(bmp, 0, 0);
-                    bmp.close();
-                    const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+                    const bmp = await blobToBitmap(blob);
+                    const jpeg = await bitmapToJpeg(bmp, 0, 0, bmp.width, bmp.height);
+                    if (bmp.close) bmp.close();
                     if (jpeg) {
                       blob = jpeg;
                       ext = 'jpg';
                       filename = `${String(i + 1).padStart(3, '0')}.jpg`;
                     }
-                  } catch (e) { /* biarkan AVIF apa adanya */ }
+                  } catch (e) { /* biarkan apa adanya */ }
                 }
                 // Placeholder 1x1 dari API HipMH: ambil ulang metadata
                 // chapter (susunan gambar berubah) lalu coba lagi.
@@ -3643,27 +3636,17 @@
                   refreshedForPage = true;
                   if (await refreshHipmhImages()) continue;
                 }
-                // Pemotong banner otomatis — KHUSUS Baozimh + toggle aktif.
-                // maybeCropBanner tidak pernah throw dan tidak pernah
-                // menghilangkan halaman: gagal = blob asli.
+                // Pemotong banner ringan (tanpa OpenCV) — aktif jika toggle
+                // dicentang. Tetap mengembalikan blob asli bila gagal.
                 let outBlob = blob;
                 let outName = filename;
                 if (source === 'baozimh' && isBannerCropEnabled()) {
-                  const cropRes = await maybeCropBanner(blob);
-                  if (cropRes.engineFailed && !bannerEngineWarned) {
-                    bannerEngineWarned = true;
-                    showToast('warning', 'Engine banner gagal dimuat — halaman disimpan utuh tanpa dipotong.', 5000);
-                  }
-                  if (cropRes.cut === 'top') {
-                    bannerTopCut++;
-                    outBlob = cropRes.blob;
-                    if (!/^jpe?g$/i.test(ext)) outName = `${String(i + 1).padStart(3, '0')}.jpg`;
-                  } else if (cropRes.cut === 'bottom') {
-                    bannerBottomCut++;
-                    outBlob = cropRes.blob;
-                    if (!/^jpe?g$/i.test(ext)) outName = `${String(i + 1).padStart(3, '0')}.jpg`;
-                  } else if (cropRes.skipped) {
-                    bannerSkipped++;
+                  const cropRes = await cropBannerLight(blob);
+                  outBlob = cropRes.blob;
+                  if (cropRes.cut) {
+                    if (cropRes.cut === 'top') bannerTopCut++; else bannerBottomCut++;
+                    ext = 'jpg';
+                    outName = `${String(i + 1).padStart(3, '0')}.jpg`;
                   } else {
                     bannerKept++;
                   }
@@ -4244,6 +4227,73 @@
       } catch (_) {
         return keep;
       }
+    }
+
+    // Deteksi AVIF dari magic bytes (CDN sering mengirim AVIF dengan
+    // Content-Type image/jpeg atau URL .jpg).
+    async function isAvifBlob(blob) {
+      try {
+        const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+        if (head[4] !== 0x66 || head[5] !== 0x74 || head[6] !== 0x79 || head[7] !== 0x70) return false;
+        const four = String.fromCharCode(head[8], head[9], head[10], head[11]);
+        return four === 'avif' || four === 'avis';
+      } catch { return false; }
+    }
+
+    async function blobToBitmap(blob) {
+      if (typeof createImageBitmap === 'function') return await createImageBitmap(blob);
+      return await new Promise((resolve, reject) => {
+        const u = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => { URL.revokeObjectURL(u); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(u); reject(new Error('decode gambar gagal')); };
+        img.src = u;
+      });
+    }
+
+    function bitmapToJpeg(bmp, sx, sy, sw, sh) {
+      const canvas = document.createElement('canvas');
+      canvas.width = sw; canvas.height = sh;
+      canvas.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh);
+      return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    }
+
+    // Crop banner ringan: cari pita putih polos di atas/bawah gambar.
+    // Tidak memuat OpenCV 10 MB, jadi tidak menahan proses unduh.
+    async function cropBannerLight(blob) {
+      const keep = { blob, cut: null };
+      try {
+        const bmp = await blobToBitmap(blob);
+        const w = bmp.width, h = bmp.height;
+        const sw = Math.min(240, w);
+        const sh = Math.max(1, Math.round(h * sw / w));
+        const scan = document.createElement('canvas');
+        scan.width = sw; scan.height = sh;
+        const ctx = scan.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0, sw, sh);
+        const data = ctx.getImageData(0, 0, sw, sh).data;
+        const whiteRow = (y) => {
+          let n = 0;
+          for (let x = 0; x < sw; x++) {
+            const i = (y * sw + x) * 4;
+            if (data[i] > 235 && data[i + 1] > 235 && data[i + 2] > 235) n++;
+          }
+          return n / sw >= 0.97;
+        };
+        const limit = Math.min(Math.floor(sh * 0.35), Math.round(240 * sh / h));
+        let top = 0; while (top < limit && whiteRow(top)) top++;
+        let bot = 0; while (bot < limit && whiteRow(sh - 1 - bot)) bot++;
+        const scale = h / sh;
+        const topPx = Math.round(top * scale), botPx = Math.round(bot * scale);
+        const pick = topPx >= botPx ? 'top' : 'bottom';
+        const cutPx = Math.min(230, pick === 'top' ? topPx : botPx);
+        const restY = pick === 'top' ? Math.min(sh - 1, top + 3) : Math.max(0, sh - 1 - bot - 3);
+        if (cutPx < 80 || whiteRow(restY)) { if (bmp.close) bmp.close(); return keep; }
+        const outH = h - cutPx;
+        const jpeg = await bitmapToJpeg(bmp, 0, pick === 'top' ? cutPx : 0, w, outH);
+        if (bmp.close) bmp.close();
+        return jpeg ? { blob: jpeg, cut: pick } : keep;
+      } catch { return keep; }
     }
 
     // ============================================================
