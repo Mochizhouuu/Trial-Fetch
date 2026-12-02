@@ -82,6 +82,8 @@ const ALLOWED_HOST_SUFFIXES = [
   "s3file.top",
   "s3imgs.top",
   "reader.hipmh.top",
+  // Gambar chapter Rumanhua/Manwang juga memakai CDN signed *.shimolife.com.
+  "shimolife.com",
   // Rumanhua (situs kembar Manwang, backend sama): halaman di rumanhua.org,
   // cover di ecombdimg.com, mirror cadangan img1.baipiaoguai.org. Gambar
   // chapter umumnya di shimolife bertanda tangan (sudah di atas).
@@ -952,7 +954,14 @@ const RUMANHUA_PARAMS_KEY = "9S8$vJnU2ANeSRoF";
 const RUMANHUA_IMAGE_KEY = "my2ecret782ecret";
 
 async function decryptRumanhuaParams(paramsBase64) {
-  const padded = paramsBase64.replace(/\s+/g, "") + "=".repeat((4 - (paramsBase64.replace(/\s+/g, "").length % 4)) % 4);
+  // Situs menyimpan blob base64 dengan escape JS literal: \/ dan \uXXXX
+  // (mis. \u002b = '+'). atob() menolak karakter '\' -> "Invalid character".
+  // Urutan penting: \/ dulu, baru \uXXXX (sama seperti bug Koudaimh dulu).
+  const unescaped = paramsBase64
+    .replace(/\\\//g, "/")
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+  const clean = unescaped.replace(/\s+/g, "");
+  const padded = clean + "=".repeat((4 - (clean.length % 4)) % 4);
   const raw = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
   if (raw.length <= 16) throw new Error("Payload terlalu pendek");
   const keyBytes = new TextEncoder().encode(RUMANHUA_PARAMS_KEY);
