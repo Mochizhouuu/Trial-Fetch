@@ -1497,8 +1497,17 @@ export default {
           // HTML chapter besar & sering kena 429 di Jina. Versi markdown
           // jauh lebih kecil tapi tetap memuat semua URL gambar.
           const mdUrl = "https://r.jina.ai/http://" + targetUrl.href.replace(/^https?:\/\//, "");
-          const mdRes = await safeFetch(mdUrl, { method: "GET", headers: new Headers({ "User-Agent": "Mozilla/5.0" }) });
-          if (!mdRes.ok) throw e;
+          let mdRes = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              mdRes = await safeFetch(mdUrl + (attempt ? "?_t=" + Date.now() : ""), {
+                method: "GET", headers: new Headers({ "User-Agent": "Mozilla/5.0" })
+              });
+              if (mdRes.ok) break;
+            } catch (_) { mdRes = null; }
+            await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+          }
+          if (!mdRes || !mdRes.ok) throw e;
           const md = await mdRes.text();
           const urls = [...new Set([...md.matchAll(/https:\/\/img\.goodtoon[^"'\s)]+/g)].map((m) => m[0]))];
           if (!urls.length) throw e;
