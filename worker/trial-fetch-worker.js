@@ -915,18 +915,34 @@ async function fetchGoodtoonHtml(url, headers, method = "GET") {
   jinaHeaders.set("x-return-format", "html");
   jinaHeaders.set("User-Agent", "Mozilla/5.0");
   let lastStatus = 0;
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const suffix = attempt > 1 ? "?_t=" + Date.now() : "";
+    const target = targets[attempt % 2] + suffix;
     try {
-      const fallback = await safeFetch(targets[attempt % 2] + suffix, { method: "GET", headers: jinaHeaders });
+      // Cache API lintas isolate di colo yang sama: kalau halaman ini
+      // pernah berhasil diambil, pakai salinan itu dulu.
+      const cacheKey = new Request(target, { method: "GET" });
+      const cachedHit = await caches.default.match(cacheKey);
+      if (cachedHit) {
+        const text = await cachedHit.text();
+        GOODTOON_HTML_CACHE.set(url, { text, at: Date.now() });
+        return text;
+      }
+      const fallback = await safeFetch(target, { method: "GET", headers: jinaHeaders });
       if (fallback.ok) {
         const text = await fallback.text();
         GOODTOON_HTML_CACHE.set(url, { text, at: Date.now() });
+        try {
+          const toCache = new Response(text, {
+            headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" }
+          });
+          await caches.default.put(cacheKey, toCache);
+        } catch (_) {}
         return text;
       }
       lastStatus = fallback.status;
     } catch (e) { lastStatus = 0; }
-    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
   }
   throw new Error(`HTTP ${lastStatus} pada fallback GoodToon`);
 }
