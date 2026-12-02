@@ -897,7 +897,9 @@ async function searchJjaptoon(request, reqUrl, query) {
 // memakai ikon platform (alt kosong) sebelum cover aslinya.
 // GoodToon sering menolak IP egress Cloudflare (403/502). Jina Reader
 // bisa mengembalikan HTML asli halaman, jadi dipakai sebagai fallback
-// terakhir. Gambar tetap diambil langsung dari CDN img.goodtoon*.
+// terakhir. Gambar dari CDN img.goodtoon* juga sering 403 (IP egress
+// diblokir) — saat itu di-proxy lewat translate.goog (lihat allowlist
+// translate.goog di ALLOWED_HOST_SUFFIXES dan fallback di proxy gambar).
 const GOODTOON_HTML_CACHE = new Map(); // URL -> { text, at }
 
 async function fetchGoodtoonHtml(url, headers, method = "GET") {
