@@ -3087,6 +3087,19 @@ export default {
         response = await safeFetch(targetUrl.toString(), { method: "GET", headers });
       }
 
+      // CDN GoodToon memblokir IP egress Cloudflare (403) — header/origin
+      // tidak berpengaruh, jadi satu-satunya jalur alternatif adalah proxy
+      // pihak ketiga. translate.google.com/translate?u= mengembalikan byte
+      // gambar apa adanya (sudah diverifikasi: JPEG valid).
+      if (!response.ok && isGoodtoonCdn && [401, 403, 429].includes(response.status)) {
+        if (response.body) { try { await response.body.cancel(); } catch {} }
+        const proxyRes = await safeFetch(
+          "https://translate.google.com/translate?u=" + encodeURIComponent(targetUrl.toString()),
+          { method: "GET", headers: new Headers({ "User-Agent": "Mozilla/5.0" }) }
+        );
+        if (proxyRes.ok) response = proxyRes;
+      }
+
       // Cek status upstream DULU sebelum menilai content-type. Sebelumnya,
       // sebuah 403 dari CDN (yang biasanya membalas halaman HTML kecil
       // berisi pesan error, bukan gambar) langsung jatuh ke pengecekan
