@@ -342,7 +342,6 @@ async function handleSearch(request, reqUrl) {
   try {
     if (source === "baozimh") return await searchBaozimh(request, query);
     if (source === "wmanhua") return await searchWmanhua(request, query);
-    if (source === "jjabtoon") return await searchJjabtoon(request, reqUrl, query);
     if (source === "hipmh") return await searchHipmh(request, query);
     if (source === "goodtoon") return await searchGoodtoon(request, reqUrl, query);
     if (source === "rumanhua") return await searchRumanhua(request, query);
@@ -472,39 +471,6 @@ async function searchWmanhua(request, query) {
 // URL series memakai id numerik (/webtoons/{id}) sesuai handler series yang
 // sudah ada. Parameter opsional &host= untuk domain bernomor yang sedang
 // aktif, divalidasi JJABTOON_HOST_RE seperti biasa.
-async function searchJjabtoon(request, reqUrl, query) {
-  let origin = "https://jjabtoon001.com";
-  const hostParam = (reqUrl.searchParams.get("host") || "").trim().toLowerCase();
-  if (hostParam) {
-    if (!JJABTOON_HOST_RE.test(hostParam)) {
-      return jsonResponse(request, { error: "Parameter host tidak diizinkan", detail: hostParam }, 400);
-    }
-    origin = `https://${hostParam}`;
-  }
-
-  const headers = new Headers();
-  headers.set("Accept", "application/json, text/plain, */*");
-  headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
-  headers.set("Referer", origin + "/");
-
-  const url = `${origin}/api/webtoons?search=` + encodeURIComponent(query);
-  const res = await safeFetch(url, { method: "GET", headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status} pada API pencarian`);
-  const json = await res.json();
-  if (!json || !json.success || !Array.isArray(json.data)) {
-    throw new Error("API pencarian mengembalikan format tak dikenal");
-  }
-
-  const results = json.data.slice(0, 30).map((item) => ({
-    title: item.title || `Webtoon ${item.id}`,
-    url: `${origin}/webtoons/${item.id}`,
-    cover: item.thumbnailUrl || "",
-    author: item.authorName || ""
-  }));
-
-  return jsonResponse(request, { source: "jjabtoon", query, total: results.length, results });
-}
-
 // HipMH (m.hipmh.com) — 嬉皮漫畫, pengganti Koudaimh (Nov 2026).
 // Halaman HTML situs MENOLAK client non-browser (body 0 byte), jadi semua
 // data diambil lewat API JSON internal SPA: https://hipapi1.s3file.top
