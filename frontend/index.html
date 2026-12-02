@@ -1473,7 +1473,12 @@
     .btn-reset{ width: 100%; min-height: 46px; }
     .btn-fetch{ padding: 12px; }
     .btn-reset{ padding: 10px; }
-    .chip-status{ display: none; }
+    .chip-status{
+      max-width: 52%;
+      white-space: normal;
+      text-align: right;
+      font-size: 10px;
+    }
     .chip-row{ flex-wrap: wrap; }
   }
 
@@ -3527,6 +3532,15 @@
       }
       const dlBtn = row.querySelector('.btn-dl-mini');
       dlBtn.disabled = true;
+      dlBtn.textContent = `Unduh 0/${images.length}`;
+      let downloadFinished = false;
+      const watchdog = setTimeout(() => {
+        if (downloadFinished) return;
+        dlBtn.disabled = false;
+        dlBtn.textContent = 'Coba lagi';
+        updateChip(row, { status: 'terlalu lama', statusClass: 'error', error: true });
+        showToast('error', 'Unduh terlalu lama. Coba lagi, atau muat ulang halaman.', 6000);
+      }, 120000);
 
       try {
         updateChip(row, { status: `0/${images.length}`, statusClass: 'active', percent: 0, error: false });
@@ -3656,6 +3670,7 @@
             if (currentGeneration !== queueGeneration) return;
             const pct = Math.round((completed / images.length) * 90);
             updateChip(row, { status: `${completed}/${images.length}`, percent: pct });
+            dlBtn.textContent = `Unduh ${completed}/${images.length}`;
           } finally {
             releaseDownloadSlot();
           }
@@ -3755,7 +3770,12 @@
         updateChip(row, { status: 'gagal: ' + err.message, statusClass: 'error', error: true });
         showToast('error', 'Proses download gagal: ' + err.message);
       } finally {
-        if (currentGeneration === queueGeneration) dlBtn.disabled = false;
+        downloadFinished = true;
+        clearTimeout(watchdog);
+        if (currentGeneration === queueGeneration) {
+          dlBtn.disabled = false;
+          if (dlBtn.textContent.startsWith('Unduh ')) dlBtn.textContent = 'Unduh lagi';
+        }
       }
     }
 
