@@ -3574,8 +3574,8 @@
             if (currentGeneration !== queueGeneration) return;
 
             let url = images[i];
-            const ext = getExtensionFromUrl(url);
-            const filename = `${String(i + 1).padStart(3, '0')}.${ext}`;
+            let ext = getExtensionFromUrl(url);
+            let filename = `${String(i + 1).padStart(3, '0')}.${ext}`;
 
             // Retry ringan (maks 3 percobaan, jeda singkat antar percobaan)
             // sebelum benar-benar menyerah pada satu gambar. Ditambahkan
@@ -3617,7 +3617,26 @@
                   requestError.status = res.status;
                   throw requestError;
                 }
-                const blob = await res.blob();
+                let blob = await res.blob();
+                // AVIF tidak bisa dibuka di banyak galeri HP. Ubah ke JPEG
+                // supaya file di ZIP selalu bisa dibaca. Gagal konversi =
+                // pakai blob apa adanya, halaman tetap masuk ZIP.
+                if (blob.type === 'image/avif' || /\.avif$/i.test(url)) {
+                  try {
+                    const bmp = await createImageBitmap(blob);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = bmp.width;
+                    canvas.height = bmp.height;
+                    canvas.getContext('2d').drawImage(bmp, 0, 0);
+                    bmp.close();
+                    const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+                    if (jpeg) {
+                      blob = jpeg;
+                      ext = 'jpg';
+                      filename = `${String(i + 1).padStart(3, '0')}.jpg`;
+                    }
+                  } catch (e) { /* biarkan AVIF apa adanya */ }
+                }
                 // Placeholder 1x1 dari API HipMH: ambil ulang metadata
                 // chapter (susunan gambar berubah) lalu coba lagi.
                 if (source === 'hipmh' && blob.size < 200 && !refreshedForPage) {
