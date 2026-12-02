@@ -3813,6 +3813,11 @@
 
     // Crop banner ringan: cari pita putih polos di atas/bawah gambar.
     // Tidak memuat OpenCV 10 MB, jadi tidak menahan proses unduh.
+    function isBannerCropEnabled() {
+      const el = document.getElementById('baozimh-crop-toggle');
+      return el ? el.checked : false;
+    }
+
     async function cropBannerLight(blob) {
       const keep = { blob, cut: null };
       try {
