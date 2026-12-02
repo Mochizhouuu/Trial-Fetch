@@ -2236,8 +2236,13 @@
       const asc = seriesSortOrder === 'asc';
       const indexed = seriesChapters.map((ch, idx) => ({ ch, idx }));
       const chapterNo = (entry) => {
-        if (typeof entry.ch.chapter_num === 'number') return entry.ch.chapter_num;
-        return extractChapterNumber(entry.ch.chapter_title);
+        // Patokan utama = angka yang TERLIHAT di judul. Beberapa sumber
+        // (HipMH) punya chapter_number API yang tidak sama dengan nomor
+        // di judul, sehingga mengurutkan berdasarkan API membuat daftar
+        // tampak tidak beraturan.
+        const fromTitle = extractChapterNumber(entry.ch.chapter_title);
+        if (fromTitle !== null) return fromTitle;
+        return typeof entry.ch.chapter_num === 'number' ? entry.ch.chapter_num : null;
       };
       indexed.sort((a, b) => {
         const an = chapterNo(a), bn = chapterNo(b);
