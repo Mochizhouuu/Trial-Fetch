@@ -99,7 +99,15 @@ const ALLOWED_HOST_SUFFIXES = [
   // Manwang (situs kembar Rumanhua: ID komik sama, alur params terenkripsi
   // sama, kunci SAMA persis — terverifikasi dekripsi cocok). Halaman di
   // manwang.net, cover di ecombdimg.com (sudah di atas).
-  "manwang.net"
+  "manwang.net",
+  // Proxy gambar GoodToon fallback (Dec 2026): ketika CDN img.goodtoonNNN
+  // memblokir IP egress Cloudflare, gambar diambil lewat
+  // translate.google.com/translate?u=... yang 302-redirect ke
+  // *.translate.goog (subdomain resmi Google yang mem-proxy byte gambar
+  // apa adanya). Host tujuan redirect ini perlu masuk allowlist supaya
+  // safeFetch tidak memblokir hop redirect-nya.
+  "translate.goog",
+  "googleusercontent.com"
 ];
 
 function isHostAllowed(hostname) {
@@ -3089,8 +3097,11 @@ export default {
 
       // CDN GoodToon memblokir IP egress Cloudflare (403) — header/origin
       // tidak berpengaruh, jadi satu-satunya jalur alternatif adalah proxy
-      // pihak ketiga. translate.google.com/translate?u= mengembalikan byte
-      // gambar apa adanya (sudah diverifikasi: JPEG valid).
+      // pihak ketiga. translate.google.com/translate?u= 302-redirect ke
+      // *.translate.goog (subdomain resmi Google) yang mengembalikan byte
+      // gambar apa adanya (JPEG valid, sudah diverifikasi). safeFetch ikut
+      // redirect-nya dan memvalidasi tiap hop terhadap allowlist (lihat
+      // "translate.goog" di ALLOWED_HOST_SUFFIXES).
       if (!response.ok && isGoodtoonCdn && [401, 403, 429].includes(response.status)) {
         if (response.body) { try { await response.body.cancel(); } catch {} }
         const proxyRes = await safeFetch(
