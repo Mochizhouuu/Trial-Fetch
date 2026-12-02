@@ -3039,7 +3039,26 @@ export default {
     const isKoudaimhCdn = isShimolife ||
       targetUrl.hostname === "koudaimg.com" || targetUrl.hostname.endsWith(".koudaimg.com") ||
       targetUrl.hostname === "koudaimh.com" || targetUrl.hostname.endsWith(".koudaimh.com");
-    if (isKoudaimhCdn) {
+    // GoodToon CDN: gambar diambil dari halaman situs goodtoonNNN.com, jadi
+    // header Referer/Origin HARUS dari situs (bukan dari host CDN) — origin
+    // dari URL gambar = img.goodtoonNNN.top ditolak CDN dengan 403.
+    const isGoodtoonCdn = GOODTOON_CDN_HOST_RE.test(targetUrl.hostname);
+    if (isGoodtoonCdn) {
+      headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
+      headers.set("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8");
+      headers.set("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7");
+      // Referer/Origin dari situs, bukan dari host CDN.
+      let refOrigin = "https://www.goodtoon013.com/";
+      if (referer) {
+        try {
+          const r = new URL(referer);
+          refOrigin = r.origin + "/";
+          headers.set("Origin", r.origin);
+        } catch (_) {}
+      }
+      headers.set("Referer", refOrigin);
+      if (!headers.get("Origin")) headers.set("Origin", refOrigin.replace(/\/$/, ""));
+    } else if (isKoudaimhCdn) {
       headers.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
       headers.set("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8");
       headers.set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
