@@ -1755,7 +1755,11 @@ export default {
         const pageHtml = await fetchGoodtoonHtml(targetUrl.toString(), pageHeaders);
         let chaptersHtml = "";
         try {
-          chaptersHtml = await fetchGoodtoonHtml(ajaxUrl, ajaxHeaders, "POST");
+          // AJAX hanya dicoba langsung. Jangan lewat Jina — endpoint ini
+          // butuh POST + X-Requested-With dan Jina cuma GET (boros kuota).
+          const ajaxRes = await safeFetch(ajaxUrl, { method: "POST", headers: ajaxHeaders });
+          if (!ajaxRes.ok) throw new Error(`HTTP ${ajaxRes.status}`);
+          chaptersHtml = await ajaxRes.text();
         } catch (e) {
           // AJAX diblokir: daftar chapter ada di <option value="..."> pada
           // halaman chapter terbaru.
