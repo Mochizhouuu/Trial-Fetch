@@ -890,19 +890,45 @@ async function searchJjaptoon(request, reqUrl, query) {
 // GoodToon sering menolak IP egress Cloudflare (403/502). Jina Reader
 // bisa mengembalikan HTML asli halaman, jadi dipakai sebagai fallback
 // terakhir. Gambar tetap diambil langsung dari CDN img.goodtoon*.
+const GOODTOON_HTML_CACHE = new Map(); // URL -> { text, at }
+
 async function fetchGoodtoonHtml(url, headers, method = "GET") {
+  // Cache 5 menit supaya halaman yang sama tidak berulang kali meminta
+  // ke Jina (IP egress Cloudflare sering kena 429).
+  const cached = GOODTOON_HTML_CACHE.get(url);
+  if (cached && Date.now() - cached.at < 300000) return cached.text;
   try {
     const res = await safeFetch(url, { method, headers });
-    if (res.ok) return await res.text();
+    if (res.ok) {
+      const text = await res.text();
+      GOODTOON_HTML_CACHE.set(url, { text, at: Date.now() });
+      return text;
+    }
     if (res.body) { try { await res.body.cancel(); } catch (_) {} }
   } catch (e) { /* coba fallback */ }
-  const jinaUrl = "https://r.jina.ai/http://" + url.replace(/^https?:\/\//, "");
+  const raw = url.replace(/^https?:\/\//, "");
+  const targets = [
+    "https://r.jina.ai/http://" + raw,
+    "https://r.jina.ai/https://" + raw,
+  ];
   const jinaHeaders = new Headers();
   jinaHeaders.set("x-return-format", "html");
   jinaHeaders.set("User-Agent", "Mozilla/5.0");
-  const fallback = await safeFetch(jinaUrl, { method: "GET", headers: jinaHeaders });
-  if (!fallback.ok) throw new Error(`HTTP ${fallback.status} pada fallback GoodToon`);
-  return await fallback.text();
+  let lastStatus = 0;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const suffix = attempt > 1 ? "?_t=" + Date.now() : "";
+    try {
+      const fallback = await safeFetch(targets[attempt % 2] + suffix, { method: "GET", headers: jinaHeaders });
+      if (fallback.ok) {
+        const text = await fallback.text();
+        GOODTOON_HTML_CACHE.set(url, { text, at: Date.now() });
+        return text;
+      }
+      lastStatus = fallback.status;
+    } catch (e) { lastStatus = 0; }
+    await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+  }
+  throw new Error(`HTTP ${lastStatus} pada fallback GoodToon`);
 }
 
 async function searchGoodtoon(request, reqUrl, query) {
