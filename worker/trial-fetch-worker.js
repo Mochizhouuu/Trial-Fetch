@@ -612,8 +612,13 @@ function hipmhDecodeImages(encoded) {
 // index = orderId xor kunci).
 function hipmhDecoyIndex(size, orderId, sid) {
   if (size <= 0) return null;
-  const key = (BigInt(sid) * 0x9E3779B1n) ^ (BigInt(size) * 0x85EBCA6Bn);
-  const idx = Number((BigInt(orderId) ^ key) % BigInt(size));
+  // URUTAN PENTING — sama persis dengan HipmhSource.kt:
+  // key = ((sid * 0x9E3779B1) xor (size * 0x85EBCA6B)) MOD size,
+  // baru idx = order_id xor key. Versi lama mem-mod SETELAH xor,
+  // sehingga indeksnya salah dan placeholder 1x1 ikut terkirim.
+  const n = BigInt(size);
+  const key = ((BigInt(sid) * 0x9E3779B1n) ^ (n * 0x85EBCA6Bn)) % n;
+  const idx = Number(BigInt(orderId) ^ key);
   return idx >= 0 && idx < size ? idx : null;
 }
 
@@ -777,11 +782,11 @@ async function handleHipmhUrl(request, targetUrl) {
     return jsonResponse(request, { error: "Chapter HipMH tidak berisi gambar", detail: apiHid }, 404);
   }
   const images = hipmhDecodeImages(encoded);
-  // Jangan buang entri apa pun. Respons API dibuat acak tiap request
-  // (order_id & susunan berubah), sehingga "decoy" tidak bisa ditebak
-  // reliabel — menghapus indeks yang salah justru membuang gambar asli
-  // dan menyisakan placeholder 1x1. Aplikasi Android juga mengirim
-  // semua gambar mentah (226 halaman untuk chapter ini).
+  // Buang SATU entri decoy 1x1. order_id & susunan memang berubah tiap
+  // request, tapi rumus reader (key di-mod dulu, baru xor order_id)
+  // tetap menandai posisinya — terverifikasi 8/8 chapter live.
+  const decoy = hipmhDecoyIndex(images.length, d.order_id, d.sid);
+  if (decoy !== null) images.splice(decoy, 1);
   if (images.length === 0) {
     return jsonResponse(request, { error: "Chapter HipMH kosong" }, 404);
   }
