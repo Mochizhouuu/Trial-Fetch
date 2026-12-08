@@ -22,6 +22,29 @@
 <meta name="twitter:title" content="Trial Fetch — Ambil chapter dari berbagai sumber">
 <meta name="twitter:description" content="Ambil dan unduh chapter komik dari berbagai sumber, langsung di browser.">
 <meta name="twitter:image" content="https://trialfetch.pages.dev/og-image.png">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="manifest" href="site.webmanifest">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "Trial Fetch",
+  "alternateName": "TrialFetch",
+  "url": "https://trialfetch.pages.dev/",
+  "inLanguage": "id",
+  "description": "Trial Fetch mengambil dan mengunduh chapter komik dari berbagai sumber langsung di browser. Tanpa akun, data tersimpan di perangkatmu.",
+  "publisher": {
+    "@type": "Organization",
+    "name": "Trial Fetch",
+    "url": "https://trialfetch.pages.dev/",
+    "sameAs": [
+      "https://github.com/Mochizhouuu/Trial-Fetch",
+      "https://github.com/Mochizhouuu/TrialFetch"
+    ]
+  }
+}
+</script>
 
 <script>
   (function(){
@@ -1653,6 +1676,10 @@
   <div class="panel">
     <div class="panel-label-row">
       <p class="panel-label">URL</p>
+      <!-- Konten statis terbaca crawler Google sebelum JavaScript berjalan. -->
+      <noscript>
+        <p>Trial Fetch adalah alat untuk mengambil dan mengunduh chapter komik dari berbagai sumber langsung di browser, tanpa akun dan tanpa data yang dikirim ke server. Aktifkan JavaScript untuk menggunakan alat ini.</p>
+      </noscript>
     </div>
     <div class="input-row">
       <input id="url-input" type="text" placeholder="Tempel URL series atau chapter" autocomplete="off" spellcheck="false" />
