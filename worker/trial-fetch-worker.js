@@ -23,7 +23,7 @@
 // Regex diubah menerima subdomain apa pun (r2img., img., www., dst) supaya
 // allowlist tidak jadi penghambat; kalau challenge tetap memblokir egress
 // Worker, satu-satunya jalan adalah proxy browser-side atau ganti CDN lagi.
-const JJAPTOON_HOST_RE = /^(?:www\.)?jjaptoon\d*\.(?:com|net|vip|xyz|top|me)$/;
+const JJAPTOON_HOST_RE = /^(?:[a-z0-9-]+\.)?jjaptoon\d*\.(?:com|net|vip|xyz|top|me)$/;
 
 // KOREKSI 2 September 2026: sempat salah diasumsikan "jjaptoon berganti
 // nama total jadi jjabtoon" — TERNYATA SALAH. jjaptoon sempat error/down
@@ -430,8 +430,8 @@ async function searchWmanhua(request, query) {
   if (!res.ok) throw new Error(`HTTP ${res.status} pada halaman pencarian`);
   const html = await res.text();
 
-  const re = /<a\s+class="book"\s+href="(\/comic\/\d+\.html)"[\s\S]*?aria-label="([^"]+)"[\s\S]*?background-image:url\(['"]([^'"]+)['"]\)/gi;
-  const reFallback = /<a\s+class="book"\s+href="(\/comic\/\d+\.html)"[\s\S]*?<h3>([^<]+)<\/h3>/gi;
+  const re = /<a\s+class="book"\s+href="(\/comic\/[a-z0-9-]+\.html)"[\s\S]*?aria-label="([^"]+)"[\s\S]*?background-image:url\(['"]([^'"]+)['"]\)/gi;
+  const reFallback = /<a\s+class="book"\s+href="(\/comic\/[a-z0-9-]+\.html)"[\s\S]*?<h3>([^<]+)<\/h3>/gi;
   const seen = new Set();
   const results = [];
   let m;
@@ -937,7 +937,7 @@ async function searchGoodtoon(request, reqUrl, query) {
     }
     bases.push(`https://${hostParam}`);
   } else {
-    bases.push("https://goodtoon.top", "https://www.goodtoon005.com");
+    bases.push("https://goodtoon.top", "https://www.goodtoon014.com");
   }
 
   const headers = new Headers();
@@ -1210,9 +1210,10 @@ export default {
     // langsung di <img src> HTML, jadi kita scrape URL-nya langsung —
     // JANGAN diganti ke JSON API seperti jjabtoon, situs ini beda dan
     // masih HTML-scrape based.
-    const jjaptoonMatch = targetUrl.href.match(/^https?:\/\/[^/]*jjaptoon[^/]*\/chapters\/(\d+)/);
+    const jjaptoonMatch = targetUrl.href.match(/^https?:\/\/[^/]*jjaptoon[^/]*\/reader\/(\d+)\/(\d+)/);
     if (jjaptoonMatch) {
-      const chapterId = jjaptoonMatch[1];
+      const comicId = jjaptoonMatch[1];
+      const chapterId = jjaptoonMatch[2];
 
       // Domain jjaptoon berubah dari waktu ke waktu (003, 004, 008, dst, dan
       // bisa juga TLD beda). Coba URL asli tempelan user dulu (paling mungkin
@@ -1220,9 +1221,8 @@ export default {
       // hidup. Update fallback ini kalau domain pindah lagi.
       const urlsToTry = [
         targetUrl.toString(),
-        `https://www.jjaptoon008.com/chapters/${chapterId}`,
-        `https://jjaptoon008.com/chapters/${chapterId}`
-      ];
+        `https://prod.jjaptoon009.com/reader/${comicId}/${chapterId}`
+      ].filter((v, i, a) => a.indexOf(v) === i);
 
       let lastError = null;
       let html = null;
@@ -1304,8 +1304,10 @@ export default {
         const alt = altMatch ? altMatch[1] : "";
         // Alt konten chapter selalu diakhiri nomor halaman (contoh: "... 182화 1", "... 182화 2")
         if (!/\s\d+$/.test(alt.trim())) continue;
+        const rawSrc = srcMatch[1].replace(/&amp;/g, "&");
+        const imgUrl = /^https?:\/\//i.test(rawSrc) ? rawSrc : new URL(rawSrc, successUrl).toString();
         idx++;
-        comicImages.push({ page: idx, url: srcMatch[1], alt });
+        comicImages.push({ page: idx, url: imgUrl, alt });
       }
 
       if (comicImages.length === 0) {
@@ -2065,9 +2067,12 @@ export default {
           const key = `${sectionSlot}_${chapterSlot}`;
           if (seen.has(key)) continue;
           seen.add(key);
+          // chapter_slot bukan nomor tampilan (slot 421 = 第426話).
+          const visibleNumber = (title.match(/第(\d+)[话話]/) || [])[1];
           chapters.push({
             section_slot: parseInt(sectionSlot, 10),
             chapter_slot: parseInt(chapterSlot, 10),
+            chapter_number: visibleNumber ? parseInt(visibleNumber, 10) : parseInt(chapterSlot, 10),
             chapter_title: title.trim(),
             url: `https://www.twmanga.com/comic/chapter/${slug}/${sectionSlot}_${chapterSlot}.html`
           });
@@ -2293,8 +2298,10 @@ export default {
           const pageRes = await safeFetch(`https://www.wmanhua.com/comic/${comicId}.html`, { method: "GET", headers: pageHeaders });
           if (pageRes.ok) {
             const pageHtml = await pageRes.text();
-            const coverMatch = pageHtml.match(/<img[^>]*class="cover lazy"[^>]*data-src="([^"]+)"/i) ||
-              pageHtml.match(/<img[^>]*data-src="([^"]+)"[^>]*class="cover lazy"/i);
+            const coverMatch = pageHtml.match(/class="cover"[^>]*style="background-image:\s*url\(['"]([^'"]+)['"]\)/i) ||
+              pageHtml.match(/<img[^>]*class="cover lazy"[^>]*data-src="([^"]+)"/i) ||
+              pageHtml.match(/<img[^>]*data-src="([^"]+)"[^>]*class="cover lazy"/i) ||
+              pageHtml.match(/property="og:image"[^>]*content="([^"]+)"/i);
             if (coverMatch) seriesCover = coverMatch[1];
           }
         } catch {}
