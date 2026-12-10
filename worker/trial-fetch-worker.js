@@ -2201,19 +2201,22 @@ export default {
         const titleMatch = html.match(/<title>\s*([\s\S]*?)\s*<\/title>/i);
         const h1Match = html.match(/<h1[^>]*>\s*([\s\S]*?)\s*<\/h1>/i);
         const rawTitle = (titleMatch && titleMatch[1]) || (h1Match && h1Match[1]) || "";
-        const pageTitle = rawTitle.replace(/\s*\|\s*W漫画\s*$/i, "").replace(/\s+/g, " ").trim();
+        const pageTitle = rawTitle
+          .replace(/\s*(?:[-|]\s*)?W漫画\s*$/i, "")
+          .replace(/\s+/g, " ").trim();
 
-        // Format title: "{chapter} {comic} - ..."
+        // Format Judul: "{judul seri} 第137话:... - W漫画".
+        // Pisahkan dengan pola nomor chapter, BUKAN spasi pertama:
+        // judul CJK bisa mengandung spasi sebelum "第N话", sehingga
+        // parse lama tertukar (comic_title <- judul chapter, dan sebaliknya).
         let comicTitle = "";
         let chapterTitle = "";
-        const titleParts = pageTitle.split(" - ");
-        const firstPart = (titleParts[0] || "").trim();
-        const spaceIdx = firstPart.indexOf(" ");
-        if (spaceIdx > -1) {
-          chapterTitle = firstPart.slice(0, spaceIdx).trim();
-          comicTitle = firstPart.slice(spaceIdx + 1).trim();
+        const chapterMatch = pageTitle.match(/^(.*?)\s*(第\s*\d+\s*[话話回章][\s\S]*?)$/);
+        if (chapterMatch) {
+          comicTitle = chapterMatch[1].trim();
+          chapterTitle = chapterMatch[2].trim();
         } else {
-          chapterTitle = firstPart;
+          comicTitle = pageTitle;
         }
 
         // Pola baru (Nov 2026): imgBaseUrl di-set ke
