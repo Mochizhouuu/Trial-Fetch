@@ -937,7 +937,7 @@ async function searchGoodtoon(request, reqUrl, query) {
     }
     bases.push(`https://${hostParam}`);
   } else {
-    bases.push("https://goodtoon.top", "https://www.goodtoon014.com");
+    bases.push("https://goodtoon.top", "https://www.goodtoon015.com");
   }
 
   const headers = new Headers();
@@ -957,7 +957,7 @@ async function searchGoodtoon(request, reqUrl, query) {
   }
   if (html === null) throw lastError || new Error("Semua basis pencarian GoodToon gagal");
 
-  const cardRe = /<a href="(https?:\/\/[^/]*goodtoon[^/]*\/manga\/[^"?#]+\/?)"[^>]*class="card">([\s\S]*?)<\/a>/gi;
+  const cardRe = /<a href="(https?:\/\/[^/]*goodtoon[^/]*\/manga\/[^"?#]+\/?)"[^>]*class="card(?: [^"]*)?">([\s\S]*?)<\/a>/gi;
   const seen = new Set();
   const results = [];
   let m;
@@ -1221,7 +1221,8 @@ export default {
       // hidup. Update fallback ini kalau domain pindah lagi.
       const urlsToTry = [
         targetUrl.toString(),
-        `https://prod.jjaptoon009.com/reader/${comicId}/${chapterId}`
+        `https://prod.jjaptoon009.com/reader/${comicId}/${chapterId}`,
+        `https://prod.jjaptoon010.com/reader/${comicId}/${chapterId}`
       ].filter((v, i, a) => a.indexOf(v) === i);
 
       let lastError = null;
@@ -1305,7 +1306,11 @@ export default {
         // Alt konten chapter selalu diakhiri nomor halaman (contoh: "... 182화 1", "... 182화 2")
         if (!/\s\d+$/.test(alt.trim())) continue;
         const rawSrc = srcMatch[1].replace(/&amp;/g, "&");
-        const imgUrl = /^https?:\/\//i.test(rawSrc) ? rawSrc : new URL(rawSrc, successUrl).toString();
+        const absolute = /^https?:\/\//i.test(rawSrc) ? rawSrc : new URL(rawSrc, successUrl).toString();
+        // Situs menyajikan versi ber-watermark di /_reader/{w}/prod-obj/....
+        // Untuk unduhan pakai URL raw di CDN (terverifikasi 200 image/jpeg).
+        const imgUrl = absolute.replace(/^https?:\/\/[^/]+/, "https://image-e9a3dae.jjaptoon.net")
+          .replace(/\/_reader\/\d+(?:\/r2)?(?:\/tile\/\d+)?(?:\/info)?(?=\/prod-obj\/)/, "");
         idx++;
         comicImages.push({ page: idx, url: imgUrl, alt });
       }
@@ -2399,12 +2404,20 @@ export default {
           );
         }
 
-        const rawImages = [
+        // `chapter_images` memakai URL signed lama (x-expires 2025) -> 403.
+        // Jalur utama: images_hosts[0] + chapter_local_images (masih segar).
+        const localHosts = Array.isArray(data.images_hosts) ? data.images_hosts : [];
+        const localPaths = (Array.isArray(data.chapter_local_images)
+          ? data.chapter_local_images : []).filter((p) => typeof p === "string" && p.trim());
+        const preferredImages = localHosts.length && localPaths.length
+          ? localPaths.map((p) => `${String(localHosts[0]).replace(/\/+$/, "")}${p.startsWith("/") ? "" : "/"}${p}`)
+          : [];
+        const rawImages = preferredImages.length ? preferredImages : ([
           data.chapter_images,
           data.chapterImages,
           data.images,
           data.image_list
-        ].find(Array.isArray) || [];
+        ].find(Array.isArray) || []);
 
         // Format payload Koudaimh tidak selalu konsisten: versi lama mengirim
         // string URL, sedangkan beberapa chapter baru mengirim object
