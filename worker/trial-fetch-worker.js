@@ -344,19 +344,20 @@ async function handleSearch(request, reqUrl) {
     if (source === "wmanhua") return await searchWmanhua(request, query);
     if (source === "hipmh") return await searchHipmh(request, query);
     if (source === "goodtoon") return await searchGoodtoon(request, reqUrl, query);
+    if (source === "jjabtoon") return await searchJjabtoon(request, query);
     if (source === "rumanhua") return await searchRumanhua(request, query);
     if (source === "manwang") return await searchManwang(request, query);
     // sumber lama yang sudah dihapus/dinonaktifkan — balasan rapi, bukan crash
-    if (source === "jjabtoon" || source === "jjaptoon" || source === "koudaimh") {
+    if (source === "jjaptoon" || source === "koudaimh") {
       return jsonResponse(request, {
         error: "Sumber sudah tidak didukung lagi",
-        detail: "Jjabtoon/Jjaptoon/Koudaimh dihapus dari Trial Fetch (Nov 2026); pakai HipMH.",
+        detail: "Jjaptoon/Koudaimh tidak aktif di pencarian web; pakai HipMH atau tempel URL yang didukung.",
         source, total: 0, results: []
       }, 410);
     }
     return jsonResponse(request, {
       error: "Sumber pencarian tidak didukung",
-      detail: "Pilih salah satu: baozimh, wmanhua, hipmh, goodtoon, rumanhua, manwang."
+      detail: "Pilih salah satu: baozimh, wmanhua, hipmh, goodtoon, jjabtoon, rumanhua, manwang."
     }, 400);
   } catch (err) {
     return jsonResponse(request, { error: `${source || "search"} search failed`, detail: err.message }, 502);
@@ -804,6 +805,64 @@ async function handleHipmhUrl(request, targetUrl) {
     image_encrypted: false,
     images: comicImages
   }, null, 2), { status: 200, headers: { ...corsHeaders(request), "Content-Type": "application/json" } });
+}
+
+// Jjabtoon: REST JSON API bersih. Domain bernomor dan CDN-nya ikut
+// bernomor; API mengembalikan URL cover absolut, jadi host CDN tidak perlu
+// di-hardcode. Urutan origin mengikuti Android: 002 -> 004 -> 001.
+const JJABTOON_SEARCH_ORIGINS = [
+  "https://jjabtoon002.com",
+  "https://jjabtoon004.com",
+  "https://jjabtoon001.com"
+];
+
+async function searchJjabtoon(request, query) {
+  let lastError = null;
+  for (const origin of JJABTOON_SEARCH_ORIGINS) {
+    const headers = new Headers();
+    headers.set("Accept", "application/json, text/plain, */*");
+    headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
+    headers.set("Referer", origin + "/");
+
+    let json;
+    try {
+      const res = await safeFetch(`${origin}/api/webtoons?search=${encodeURIComponent(query)}`, { method: "GET", headers });
+      if (!res.ok) {
+        if (res.body) { try { await res.body.cancel(); } catch {} }
+        lastError = new Error(`HTTP ${res.status} pada API Jjabtoon ${origin}`);
+        continue;
+      }
+      json = await res.json();
+    } catch (e) {
+      lastError = e;
+      continue;
+    }
+
+    if (!json || json.success !== true || !Array.isArray(json.data)) {
+      lastError = new Error(`Respons pencarian Jjabtoon tidak dikenali (${origin})`);
+      continue;
+    }
+
+    const seen = new Set();
+    const results = [];
+    for (const item of json.data) {
+      const id = item && item.id != null ? String(item.id).trim() : "";
+      const title = item && typeof item.title === "string" ? item.title.trim() : "";
+      if (!id || !title || seen.has(id)) continue;
+      seen.add(id);
+      results.push({
+        title,
+        url: `${origin}/webtoons/${id}`,
+        cover: typeof item.thumbnailUrl === "string" ? item.thumbnailUrl : "",
+        author: typeof item.authorName === "string" ? item.authorName : ""
+      });
+      if (results.length >= 30) break;
+    }
+
+    return jsonResponse(request, { source: "jjabtoon", query, total: results.length, results });
+  }
+
+  throw lastError || new Error("Semua host API Jjabtoon tidak bisa dihubungi");
 }
 
 // Jjaptoon: halaman publik GET {origin}/search?q= (form method GET,
@@ -1364,8 +1423,10 @@ export default {
       const origin = targetUrl.origin;
       const apiUrlsToTry = [
         `${origin}/api/episodes/${episodeId}`,
+        `https://jjabtoon002.com/api/episodes/${episodeId}`,
+        `https://jjabtoon004.com/api/episodes/${episodeId}`,
         `https://jjabtoon001.com/api/episodes/${episodeId}`
-      ];
+      ].filter((v, i, a) => a.indexOf(v) === i);
 
       // Timeout per domain: kalau satu domain jjabtoon sedang mati/lambat,
       // jangan menunggu sampai batas timeout Cloudflare. Beri 8 detik per

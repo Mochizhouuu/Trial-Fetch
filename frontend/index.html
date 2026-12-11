@@ -1682,7 +1682,7 @@
       </noscript>
     </div>
     <div class="input-row">
-      <input id="url-input" type="text" placeholder="Tempel URL series atau chapter" autocomplete="off" spellcheck="false" />
+      <input id="url-input" type="text" placeholder="Tempel URL series atau chapter" autocomplete="off" spellcheck="false" aria-label="URL series atau chapter" />
       <button type="button" class="btn-fetch" id="fetch-btn">FETCH</button>
       <button type="button" class="btn-reset" id="reset-btn" aria-label="Reset dan kosongkan antrean">RESET</button>
     </div>
@@ -1700,7 +1700,7 @@
       <p class="panel-label">Cari Judul</p>
     </div>
     <div class="input-row" style="margin-bottom:10px">
-      <input id="search-input" type="text" placeholder="cth: 八千里路雲和月" autocomplete="off" spellcheck="false" />
+      <input id="search-input" type="text" placeholder="cth: 八千里路雲和月" autocomplete="off" spellcheck="false" aria-label="Judul komik yang dicari" />
       <button type="button" class="btn-fetch" id="search-btn">CARI</button>
     </div>
     <div class="search-sources" id="search-sources" role="group" aria-label="Sumber pencarian">
@@ -1711,6 +1711,7 @@
            Koudaimh diganti HipMH (m.hipmh.com, lewat API — terverifikasi). -->
       <button type="button" class="search-chip" data-source="hipmh">HipMH</button>
       <button type="button" class="search-chip" data-source="goodtoon">GoodToon</button>
+      <button type="button" class="search-chip" data-source="jjabtoon">Jjabtoon</button>
       <!-- Rumanhua DINONAKTIFKAN sementara (chip disembunyikan): origin
         (192.3.216.80, tanpa CDN) memblokir IP egress Cloudflare Workers
         dengan 403 — terverifikasi dari worker production, padahal dari IP
@@ -1729,7 +1730,7 @@
   <div class="data-tools" id="data-tools">
     <button type="button" class="btn-bulk" id="export-btn">Ekspor data</button>
     <button type="button" class="btn-bulk" id="import-btn">Impor data</button>
-    <input type="file" id="import-file" accept="application/json,.json" hidden>
+    <input type="file" id="import-file" accept="application/json,.json" hidden aria-label="File JSON cadangan">
   </div>
   <p class="data-note">Cadangkan daftar series &amp; pengaturan ke file JSON. Data tetap di perangkatmu.</p>
 
@@ -1761,8 +1762,8 @@
         <li class="site-row"><span class="site-mark html"></span><span class="site-name">Wmanhua</span><span class="site-kind">HTML</span></li>
         <li class="site-row"><span class="site-mark api"></span><span class="site-name">HipMH</span><span class="site-kind">API</span></li>
         <li class="site-row"><span class="site-mark html"></span><span class="site-name">GoodToon</span><span class="site-kind">HTML</span></li>
-        <li class="site-row"><span class="site-mark crypto"></span><span class="site-name">Manwang</span><span class="site-kind">HTML + AES</span></li>
-        <li class="site-row"><span class="site-mark crypto"></span><span class="site-name">Rumanhua</span><span class="site-kind">HTML + AES</span></li>
+        <li class="site-row"><span class="site-mark api"></span><span class="site-name">Jjabtoon</span><span class="site-kind">API</span></li>
+        <li class="site-row"><span class="site-mark crypto"></span><span class="site-name">Manwang</span><span class="site-kind">URL saja</span></li>
       </ul>
       <button type="button" class="btn-close" id="info-close">Tutup</button>
     </div>
@@ -1776,9 +1777,9 @@
 
       <div class="series-range-row" id="series-range-row" style="display:none">
         <span class="series-range-label">Dari</span>
-        <input type="number" id="series-range-from" min="1" placeholder="1" inputmode="numeric">
+        <input type="number" id="series-range-from" min="1" placeholder="1" inputmode="numeric" aria-label="Chapter awal">
         <span class="series-range-label">sampai</span>
-        <input type="number" id="series-range-to" min="1" placeholder="10" inputmode="numeric">
+        <input type="number" id="series-range-to" min="1" placeholder="10" inputmode="numeric" aria-label="Chapter akhir">
         <button type="button" class="btn-range-apply" id="series-range-apply">Terapkan</button>
       </div>
 
@@ -2540,14 +2541,14 @@
     // tetap ada walau halaman dimuat ulang. Tombol 💾 ada di modal series.
     // ============================================================
 
-    // 'rumanhua' dan 'manwang' sengaja TIDAK ada di daftar (lihat komentar chip
-    // di atas): keduanya origin memblokir IP egress Cloudflare dengan 403 —
-    // untuk manwang khususnya hanya pada endpoint search (series & chapter
-    // tetap jalan, jadi paste URL langsung masih bisa).
-    // Jjabtoon & Jjaptoon dihapus (Nov 2026): tidak di-update lagi.
-    // Koudaimh diganti HipMH (m.hipmh.com, via API JSON — terverifikasi).
-    const SEARCH_SOURCES = ['baozimh', 'wmanhua', 'hipmh', 'goodtoon'];
-    const SEARCH_SOURCE_NAMES = { baozimh: 'Baozimh', wmanhua: 'Wmanhua', hipmh: 'HipMH', goodtoon: 'GoodToon', rumanhua: 'Rumanhua', manwang: 'Manwang' };
+    // 'rumanhua' dan 'manwang' sengaja TIDAK ada di pencarian (lihat komentar
+    // chip di atas): Rumanhua web masih menunjuk domain lama yang mati,
+    // sedangkan Manwang memblokir IP egress Cloudflare khusus endpoint
+    // search (series & chapter tetap bisa lewat tempel URL).
+    // Jjabtoon diaktifkan lagi karena API JSON-nya sehat. Jjaptoon/Koudaimh
+    // tetap nonaktif di pencarian web; Koudaimh diganti HipMH.
+    const SEARCH_SOURCES = ['baozimh', 'wmanhua', 'hipmh', 'goodtoon', 'jjabtoon'];
+    const SEARCH_SOURCE_NAMES = { baozimh: 'Baozimh', wmanhua: 'Wmanhua', hipmh: 'HipMH', goodtoon: 'GoodToon', jjabtoon: 'Jjabtoon', rumanhua: 'Rumanhua', manwang: 'Manwang' };
     // State tab ditaruh di sini (awal, sebelum renderSavedSeries() dipanggil
     // saat muat) — bukan di section tab di bawah — supaya tidak kena
     // temporal-dead-zone saat updateTabBadges() berjalan saat startup.
@@ -2558,7 +2559,7 @@
     // section ini dieksekusi lebih dulu saat halaman dimuat, termasuk
     // renderSavedSeries(), jadi tidak boleh menyentuh const yang
     // dideklarasikan belakangan).
-    const SEARCH_BADGE_CLASS = { goodtoon: 'goodtoon', baozimh: 'baozimh', manwa: 'manwa', wmanhua: 'wmanhua', hipmh: 'hipmh', rumanhua: 'rumanhua', manwang: 'manwang' };
+    const SEARCH_BADGE_CLASS = { goodtoon: 'goodtoon', baozimh: 'baozimh', manwa: 'manwa', wmanhua: 'wmanhua', hipmh: 'hipmh', jjabtoon: 'jjabtoon', rumanhua: 'rumanhua', manwang: 'manwang' };
     const SAVED_KEY = 'tf-saved-series';
     const MAX_SEARCH_PER_SOURCE = 10;
 
@@ -3140,6 +3141,7 @@
         if (hostname === 'twmanga.com' || hostname.endsWith('.twmanga.com') ||
             hostname === 'baozimh.com' || hostname.endsWith('.baozimh.com')) return 'baozimh';
         if (hostname === 'wmanhua.com') return 'wmanhua';
+        if (/^jjabtoon\d*\.(com|net|vip|xyz|top|me)$/.test(hostname) && /\/episodes\/\d+/.test(value)) return 'jjabtoon';
         // Rumanhua: chapter /show/{kode}.html (situs kembar Manwang, backend
         // sama — gambar terenkripsi jsjiami, dibuka worker).
         if (hostname === 'rumanhua.org' || hostname.endsWith('.rumanhua.org')) return 'rumanhua';
@@ -3183,6 +3185,10 @@
         if (/^goodtoon\d*\.(com|net|top|xyz)$/.test(hostname)) {
           const match = value.match(/\/manga\/([^/?#]+)\/?(?:[?#]|$)/);
           if (match) return { source: 'goodtoon', comicId: match[1] };
+        }
+        if (/^jjabtoon\d*\.(com|net|vip|xyz|top|me)$/.test(hostname)) {
+          const match = value.match(/\/webtoons\/(\d+)/);
+          if (match) return { source: 'jjabtoon', comicId: match[1] };
         }
         if (hostname === 'rumanhua.org' || hostname.endsWith('.rumanhua.org')) {
           // Series-nya /news/{id} (numerik), chapter-nya /show/{kode}.html —
@@ -3248,6 +3254,15 @@
           },
           buildUrl: (id, input) => input
         },
+        jjabtoon: {
+          name: 'Jjabtoon',
+          referer: '',
+          extractId: (input) => {
+            const match = input.match(/\/episodes\/(\d+)/);
+            return match ? match[1] : null;
+          },
+          buildUrl: (id, input) => input
+        },
         rumanhua: {
           name: 'Rumanhua',
           referer: 'https://www.rumanhua.org/',
@@ -3275,6 +3290,7 @@
       if (source === 'baozimh') return (data.images || []).map(img => rewriteBzcdnUrl(img.url));
       if (source === 'wmanhua') return (data.images || []).map(img => img.url);
       if (source === 'hipmh') return (data.images || []).map(img => img.url);
+      if (source === 'jjabtoon') return (data.images || []).map(img => img.url);
       if (source === 'rumanhua') return (data.images || []).map(img => img.url);
       if (source === 'manwang') return (data.images || []).map(img => img.url);
       return [];
@@ -3293,10 +3309,10 @@
       updateTabBadges();
     }
 
-    const SOURCE_BADGE_CLASS = { goodtoon: 'goodtoon', baozimh: 'baozimh', wmanhua: 'wmanhua', hipmh: 'hipmh' };
+    const SOURCE_BADGE_CLASS = { goodtoon: 'goodtoon', baozimh: 'baozimh', wmanhua: 'wmanhua', hipmh: 'hipmh', jjabtoon: 'jjabtoon' };
     const SOURCE_LABELS = {
       baozimh: 'Baozimh', wmanhua: 'Wmanhua', hipmh: 'HipMH',
-      goodtoon: 'GoodToon', manwang: 'Manwang', rumanhua: 'Rumanhua'
+      goodtoon: 'GoodToon', jjabtoon: 'Jjabtoon', manwang: 'Manwang', rumanhua: 'Rumanhua'
     };
     const MAX_THUMBS = (window.matchMedia && window.matchMedia('(max-width: 640px)').matches) ? 3 : 8;
 
