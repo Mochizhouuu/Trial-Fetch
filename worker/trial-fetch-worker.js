@@ -2349,11 +2349,25 @@ export default {
           );
         }
 
-        const chapters = data.data.chapters.map((ch) => ({
-          chapter_id: ch.id,
-          chapter_title: ch.chapterName,
-          url: `https://www.wmanhua.com/chapter/${ch.contentId}-${ch.id}.html`
-        }));
+        const chapters = data.data.chapters.map((ch) => {
+          const title = ch.chapterName || "";
+          // chapter_num dari judul ("第133话" -> 133). Judul tanpa angka
+          // (mis. "天使，快人一步" untuk chapter 133) dibiarkan null dulu,
+          // lalu diisi peringkat id di bawah.
+          const numMatch = title.match(/第\s*(\d+)\s*[话話回章]/) || title.match(/^\s*(\d+)[话話回章：:\s]/);
+          return {
+            chapter_id: ch.id,
+            chapter_title: title,
+            chapter_num: numMatch ? parseInt(numMatch[1], 10) : null,
+            url: `https://www.wmanhua.com/chapter/${ch.contentId}-${ch.id}.html`
+          };
+        });
+        // Isi chapter_num yang kosong dari peringkat chapter_id (id API
+        // menaik mengikuti urutan chapter). Tanpa ini chapter tanpa angka
+        // meloncat ke paling atas saat urutan "terbaru dulu".
+        [...chapters]
+          .sort((a, b) => (Number(a.chapter_id) || 0) - (Number(b.chapter_id) || 0))
+          .forEach((c, i) => { if (c.chapter_num == null) c.chapter_num = i + 1; });
 
         // Cover TIDAK ada di respons API (cuma chapters) — ambil best-effort
         // dari halaman HTML series (<img class="cover lazy" data-src>).

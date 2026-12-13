@@ -1792,8 +1792,8 @@
 
       <div class="series-sort-row" id="series-sort-row" style="display:none">
         <div class="sort-segment" role="group" aria-label="Urutan chapter">
-          <button type="button" class="sort-option active" id="sort-asc" aria-pressed="true">Terlama</button>
-          <button type="button" class="sort-option" id="sort-desc" aria-pressed="false">Terbaru</button>
+          <button type="button" class="sort-option" id="sort-asc" aria-pressed="false">Terlama</button>
+          <button type="button" class="sort-option active" id="sort-desc" aria-pressed="true">Terbaru</button>
         </div>
       </div>
 
@@ -2167,7 +2167,7 @@
     // (misal user salah paste series lain), render lama tidak nyasar ke
     // modal yang sudah berganti target series.
     let seriesChapters = [];
-    let seriesSortOrder = 'asc';
+    let seriesSortOrder = 'desc';
     let seriesLoadGeneration = 0;
     // Meta series yang terakhir berhasil dimuat (untuk tombol 💾 Simpan) —
     // diisi di fetchSeries(), dikosongkan tiap pemuatan baru/ditutup.
@@ -2270,7 +2270,11 @@
         // tampak tidak beraturan.
         const fromTitle = extractChapterNumber(entry.ch.chapter_title);
         if (fromTitle !== null) return fromTitle;
-        return typeof entry.ch.chapter_num === 'number' ? entry.ch.chapter_num : null;
+        // Worker Wmanhua sekarang mengisi chapter_num dari peringkat id
+        // untuk judul tanpa angka; Baozimh memakai nama chapter_number.
+        if (typeof entry.ch.chapter_num === 'number') return entry.ch.chapter_num;
+        if (typeof entry.ch.chapter_number === 'number') return entry.ch.chapter_number;
+        return null;
       };
       indexed.sort((a, b) => {
         const an = chapterNo(a), bn = chapterNo(b);
@@ -2316,9 +2320,9 @@
 
     function renderSeriesChapters(comicId, chapters, source){
       seriesChapters = chapters;
-      // Default mengikuti kebiasaan sumber: HipMH dibuka dari chapter 1,
-      // sumber lain dari terbaru. Bisa dibalik kapan saja lewat tombol.
-      seriesSortOrder = source === 'hipmh' ? 'asc' : 'desc';
+      // Default selalu terbaru dulu untuk semua sumber. Bisa dibalik
+      // kapan saja lewat tombol Terlama/Terbaru.
+      seriesSortOrder = 'desc';
       updateSeriesSortLabel();
       seriesCount.textContent = `${chapters.length} chapter ditemukan`;
       seriesSortRow.style.display = chapters.length > 0 ? 'flex' : 'none';
