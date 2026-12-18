@@ -996,7 +996,7 @@ async function searchGoodtoon(request, reqUrl, query) {
     }
     bases.push(`https://${hostParam}`);
   } else {
-    bases.push("https://goodtoon.top", "https://www.goodtoon015.com");
+    bases.push("https://goodtoon.top", "https://www.goodtoon016.com");
   }
 
   const headers = new Headers();
@@ -1382,6 +1382,23 @@ export default {
             debug: { chapterId, comicTitle, chapterTitle, pageTitle, url: successUrl, totalImgTagsFound: allImgTags.length }
           }),
           { status: 404, headers: { ...corsHeaders(request), "Content-Type": "application/json" }}
+        );
+      }
+
+      // GUARD lazy-load (2026-12): situs mengganti reader ke Nuxt yang hanya
+      // me-SSR halaman PERTAMA — setiap <img> konten berikutnya di-load via
+      // JS + signed URL visitsign (mirip protokol app TrialFetch). Scrape SSR
+      // jadi hanya menangkap 1 dari N halaman. Daripada diam-diam membalas
+      // "1 gambar" (hasil unduhan rusak), balikan error eksplisit. Terverifikasi
+      // live: reader/78/1, /78/2, /1779/1, /6304/1 semuanya SSR 1 img + __NUXT__.
+      if (/__NUXT__/.test(html) && comicImages.length < 10) {
+        return new Response(
+          JSON.stringify({
+            error: "Jjaptoon reader kini lazy-load; hanya halaman pertama ada di HTML",
+            note: "Situs mengganti reader ke Nuxt yang memuat halaman lewat JS + signed URL (protokol visitsign), bukan SSR penuh. Scrape hanya menangkap " + comicImages.length + " halaman. Sumber Jjaptoon nonaktif di web sejak Nov 2026 - buka lewat aplikasi TrialFetch (mengikuti protokol visitsign) atau pakai sumber lain.",
+            debug: { chapterId, comicId, comicTitle, chapterTitle, url: successUrl, imagesFound: comicImages.length, nuxtLazyReader: true }
+          }),
+          { status: 502, headers: { ...corsHeaders(request), "Content-Type": "application/json" }}
         );
       }
 
