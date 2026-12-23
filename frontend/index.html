@@ -860,29 +860,19 @@
     border-bottom: var(--border-soft);
   }
   .site-row:last-child{ border-bottom: none; }
-  .site-mark{
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--outline);
-  }
-  .site-mark.api{ background: var(--green-deep); }
-  .site-mark.html{ background: var(--blue-strong); }
-  .site-mark.crypto{ background: var(--purple-deep); }
   .site-name{
     font-family: 'Baloo 2', sans-serif;
     font-weight: 700;
     font-size: 15px;
   }
-  .site-kind{
-    margin-left: auto;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 10px;
-    letter-spacing: .5px;
+  /* Note di bawah daftar: sumber yang tidak mendukung tab Cari. */
+  .site-note{
+    margin: 12px 0 0;
+    font-size: 12.5px;
+    line-height: 1.5;
     color: var(--ink-soft);
-    text-transform: uppercase;
   }
+  .site-note strong{ color: var(--ink); font-weight: 700; }
 
 
   .btn-close{
@@ -1758,13 +1748,14 @@
       <div class="info-sheet-title">Situs yang didukung</div>
       <p class="info-sheet-desc">Cari lewat tab Cari, atau tempel URL series/chapter langsung.</p>
       <ul class="site-list">
-        <li class="site-row"><span class="site-mark api"></span><span class="site-name">Baozimh</span><span class="site-kind">API</span></li>
-        <li class="site-row"><span class="site-mark html"></span><span class="site-name">Wmanhua</span><span class="site-kind">HTML</span></li>
-        <li class="site-row"><span class="site-mark api"></span><span class="site-name">HipMH</span><span class="site-kind">API</span></li>
-        <li class="site-row"><span class="site-mark html"></span><span class="site-name">GoodToon</span><span class="site-kind">HTML</span></li>
-        <li class="site-row"><span class="site-mark api"></span><span class="site-name">Jjabtoon</span><span class="site-kind">API</span></li>
-        <li class="site-row"><span class="site-mark crypto"></span><span class="site-name">Manwang</span><span class="site-kind">URL saja</span></li>
+        <li class="site-row"><span class="site-name">Baozimh</span></li>
+        <li class="site-row"><span class="site-name">Wmanhua</span></li>
+        <li class="site-row"><span class="site-name">HipMH</span></li>
+        <li class="site-row"><span class="site-name">GoodToon</span></li>
+        <li class="site-row"><span class="site-name">Jjabtoon</span></li>
+        <li class="site-row"><span class="site-name">Manwang</span></li>
       </ul>
+      <p class="site-note">Catatan: tidak semua sumber mendukung fitur <strong>Cari</strong>. Manwang hanya bisa dibuka lewat tempelan URL series/chapter di menu Ambil.</p>
       <button type="button" class="btn-close" id="info-close">Tutup</button>
     </div>
   </div>

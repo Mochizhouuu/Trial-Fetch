@@ -2205,7 +2205,11 @@ export default {
     // folder gambar chapter ini). URL gambar tinggal `${pasd}${i}.webp` untuk i=1..num.
     // URL-nya TIDAK signed/expiring, beda dari CDN manwa/dumanwu — jadi aman dipakai
     // kapan saja setelah di-resolve, tidak perlu buru-buru.
-    const wmanhuaMatch = targetUrl.href.match(/^https?:\/\/(?:www\.)?wmanhua\.com\/chapter\/(\d+)-(\d+)\.html/i);
+    // wmanhua.com: URL CHAPTER. contentId di URL bisa NUMERIK (2890-...)
+    // maupun SLUG (doupocangqiong-...) sejak rotasi CMS 2026 — regex
+    // [a-z0-9-]+ menerima keduanya (sama dengan seriesIdFromChapterUrl
+    // di app Android).
+    const wmanhuaMatch = targetUrl.href.match(/^https?:\/\/(?:www\.)?wmanhua\.com\/chapter\/([a-z0-9-]+)-([a-z0-9-]+)\.html/i);
     if (wmanhuaMatch) {
       const comicId = wmanhuaMatch[1];
       const chapterId = wmanhuaMatch[2];
@@ -2313,10 +2317,11 @@ export default {
           url: `${baseUrl}${i + 1}.webp`
         }));
 
+        const safeId = (v) => (v && /^\d+$/.test(v) ? parseInt(v, 10) : (v || null));
         return new Response(JSON.stringify({
           source: "wmanhua",
-          comic_id: parseInt(comicId),
-          chapter_id: parseInt(chapterId),
+          comic_id: safeId(comicId),
+          chapter_id: safeId(chapterId),
           comic_title: comicTitle,
           chapter_title: chapterTitle,
           page_title: pageTitle,
@@ -2339,7 +2344,7 @@ export default {
     // diverifikasi manual, bukan perlu pagination berulang), jadi kita panggil
     // endpoint ini langsung dan skip scraping HTML sama sekali — lebih ringan
     // dan tidak akan pernah "ketinggalan" chapter yang di luar 24 pertama.
-    const wmanhuaSeriesMatch = targetUrl.href.match(/^https?:\/\/(?:www\.)?wmanhua\.com\/comic\/(\d+)\.html/i);
+    const wmanhuaSeriesMatch = targetUrl.href.match(/^https?:\/\/(?:www\.)?wmanhua\.com\/comic\/([a-z0-9-]+)\.html/i);
     if (wmanhuaSeriesMatch) {
       const comicId = wmanhuaSeriesMatch[1];
 
@@ -2350,7 +2355,28 @@ export default {
       apiHeaders.set("Referer", targetUrl.toString());
 
       try {
-        const apiUrl = `https://www.wmanhua.com/comic/${comicId}`;
+        // API series hanya menerima comicId NUMERIK (slug → {"code":50,
+        // "message":"路由参数错误！"}). Comic berslug (varian "高清版") punya
+        // contentId numerik sendiri: ambil dari link chapter di halaman
+        // HTML-nya (/chapter/{contentId}-{chapterId}.html), lalu pakai
+        // contentId itu untuk POST API + URL chapter.
+        let apiId = comicId;
+        let seriesPageHtml = null;
+        const fetchSeriesPage = async () => {
+          const pageHeaders = new Headers();
+          pageHeaders.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+          pageHeaders.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+          pageHeaders.set("Referer", "https://www.wmanhua.com/");
+          const pageRes = await safeFetch(`https://www.wmanhua.com/comic/${comicId}.html`, { method: "GET", headers: pageHeaders });
+          return pageRes.ok ? await pageRes.text() : null;
+        };
+        if (!/^\d+$/.test(comicId)) {
+          seriesPageHtml = await fetchSeriesPage();
+          const idMatch = seriesPageHtml && seriesPageHtml.match(/\/chapter\/(\d+)-[a-z0-9-]+\.html/i);
+          if (idMatch) apiId = idMatch[1];
+        }
+
+        const apiUrl = `https://www.wmanhua.com/comic/${apiId}`;
         const apiRes = await safeFetch(apiUrl, { method: "POST", headers: apiHeaders, body: "{}" });
         if (!apiRes.ok) throw new Error(`HTTP ${apiRes.status}`);
 
@@ -2361,7 +2387,7 @@ export default {
             JSON.stringify({
               error: "No chapters found in wmanhua series API response",
               note: "Expected { code: 0, data: { chapters: [...] } }. The site may have changed its API response shape.",
-              debug: { comicId, responseCode: data.code }
+              debug: { comicId, apiId, responseCode: data.code }
             }),
             { status: 404, headers: { ...corsHeaders(request), "Content-Type": "application/json" }}
           );
@@ -2392,13 +2418,8 @@ export default {
         // Kegagalan di sini tidak menggagalkan daftar chapter.
         let seriesCover = "";
         try {
-          const pageHeaders = new Headers();
-          pageHeaders.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
-          pageHeaders.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
-          pageHeaders.set("Referer", "https://www.wmanhua.com/");
-          const pageRes = await safeFetch(`https://www.wmanhua.com/comic/${comicId}.html`, { method: "GET", headers: pageHeaders });
-          if (pageRes.ok) {
-            const pageHtml = await pageRes.text();
+          const pageHtml = seriesPageHtml || await fetchSeriesPage();
+          if (pageHtml) {
             const coverMatch = pageHtml.match(/class="cover"[^>]*style="background-image:\s*url\(['"]([^'"]+)['"]\)/i) ||
               pageHtml.match(/<img[^>]*class="cover lazy"[^>]*data-src="([^"]+)"/i) ||
               pageHtml.match(/<img[^>]*data-src="([^"]+)"[^>]*class="cover lazy"/i) ||
@@ -2407,10 +2428,11 @@ export default {
           }
         } catch {}
 
+        const safeSeriesId = (v) => (v && /^\d+$/.test(v) ? parseInt(v, 10) : (v || null));
         return new Response(JSON.stringify({
           source: "wmanhua",
           type: "series",
-          comic_id: parseInt(comicId),
+          comic_id: safeSeriesId(comicId),
           cover: seriesCover,
           total_chapters: chapters.length,
           chapters
