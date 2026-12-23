@@ -920,7 +920,8 @@ async function searchJjaptoon(request, reqUrl, query) {
 // www.goodtoon004.com/?s=... → hasil). safeFetch mengikuti redirect-nya
 // otomatis (kedua hop lolos allowlist), jadi pencarian tetap jalan walau
 // domain web-nya pindah lagi tanpa update kode. Fallback:
-// www.goodtoon004.com kalau redirectornya mati. Parameter &host= opsional
+// www.goodtoon018.com (domain aktif 2026-12-24; 016 kini relay 301 ke 018)
+// kalau redirectornya mati. Parameter &host= opsional
 // (divalidasi GOODTOON_HOST_RE) untuk memaksa domain tertentu.
 // Tiap hasil: <a href=".../manga/{slug}/" ... class="card"> — judul diambil
 // dari alt cover, fallback ke <div class="subject"> karena kartu pertama
@@ -996,7 +997,7 @@ async function searchGoodtoon(request, reqUrl, query) {
     }
     bases.push(`https://${hostParam}`);
   } else {
-    bases.push("https://goodtoon.top", "https://www.goodtoon016.com");
+    bases.push("https://goodtoon.top", "https://www.goodtoon018.com");
   }
 
   const headers = new Headers();
@@ -3146,7 +3147,7 @@ export default {
       headers.set("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8");
       headers.set("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7");
       // Referer/Origin dari situs, bukan dari host CDN.
-      let refOrigin = "https://www.goodtoon013.com/";
+      let refOrigin = "https://www.goodtoon018.com/";
       if (referer) {
         try {
           const r = new URL(referer);
