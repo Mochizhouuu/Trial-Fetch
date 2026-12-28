@@ -84,10 +84,14 @@ const ALLOWED_HOST_SUFFIXES = [
   "reader.hipmh.top",
   // Gambar chapter Rumanhua/Manwang juga memakai CDN signed *.shimolife.com.
   "shimolife.com",
-  // Rumanhua (situs kembar Manwang, backend sama): halaman di rumanhua.org,
-  // cover di ecombdimg.com, mirror cadangan img1.baipiaoguai.org. Gambar
-  // chapter umumnya di shimolife bertanda tangan (sudah di atas).
+  // Rumanhua (situs kembar Manwang, backend sama): halaman di rumanhua.org
+  // (domain lama) ATAU rumanhua2.com (domain aktif 2026-12, CMS baru —
+  // gambar chapter di-decode dari script inline + all2.js, hasil URL
+  // signed shimolife; lihat handler rumanhua2 di bawah). Cover di
+  // ecombdimg.com, mirror cadangan img1.baipiaoguai.org. Gambar chapter
+  // umumnya di shimolife bertanda tangan (sudah di atas).
   "rumanhua.org",
+  "rumanhua2.com",
   "ecombdimg.com",
   "baipiaoguai.org",
   // CDN Rumanhua (Nov 2026): gambar chapter di-host di domain numerik .xyz
@@ -502,12 +506,17 @@ async function hipmhApiGet(path) {
   headers.set("Accept", "application/json, text/plain, */*");
   headers.set("X-Requested-With", "XMLHttpRequest");
   headers.set("Referer", HIPMH_BASE);
-  // API HipMH di belakang CDN: respons lama bisa tersimpan berminggu-minggu
-  // (terbukti daftar chapter tetap 133 padahal chapter 134 sudah rilis).
-  // Tambahkan cache-buster berbasis bucket 5 menit: cukup segar untuk
-  // chapter baru, tapi URL masih stabil 5 menit sehingga CDN tetap cache.
+  headers.set("Cache-Control", "no-cache");
+  headers.set("Pragma", "no-cache");
+  // Cache-buster: API HipMH di belakang CDN yang set `s-maxage=86400`
+  // (terverifikasi 2026-12: respons API chapter bisa "stuck" berjam-jam
+  // padahal chapter baru sudah rilis di situs). Bucket 5 menit ternyata
+  // TIDAK cukup: URL per bucket ikut ter-cache CDN sampai max-age habis,
+  // jadi chapter baru tetap tidak muncul sampai deploy lagi. Nilai unik
+  // per request (seperti app Android: System.currentTimeMillis) memaksa
+  // jalur MISS segar — `cf-cache-status: MISS` terverifikasi live.
   const sep = path.includes("?") ? "&" : "?";
-  const cacheBust = Math.floor(Date.now() / 300000);
+  const cacheBust = Date.now();
   const res = await safeFetch(HIPMH_API + path + sep + "_t=" + cacheBust, { method: "GET", headers });
   if (!res.ok) throw new Error(`HTTP ${res.status} pada API HipMH ${path}`);
   let json;
@@ -530,7 +539,10 @@ async function searchHipmh(request, query) {
     seen.add(id);
     results.push({
       title: title || id,
-      url: `${HIPMH_BASE}/series/${id}`,
+      // URL series yang hidup (2026-12): /works/{id}. /series/ membalas
+      // 200 dengan body kosong; /v1/manga?mid= kadang 404 untuk mid yang
+      // chapter-nya hidup — handler URL punya fallback SSR.
+      url: `${HIPMH_BASE}/works/${id}`,
       cover: o.vertical_image_url ? HIPMH_COVER_BASE + o.vertical_image_url : "",
       author: ""
     });
@@ -643,6 +655,39 @@ function hipmhHanNumber(str) {
   return total;
 }
 
+// Metadata fallback dari halaman SSR m.hipmh.com/works/{mid} saat
+// /v1/manga?mid= gagal (404 "Manga not found" untuk sebagian mid,
+// terverifikasi live 2026-12-28). Halaman Nuxt SSR — respons penuh
+// untuk request HTTP biasa (Python/OkHttp/worker semua 200 ~89 KB),
+// memuat chapters-config (data-mid/data-title/data-cover), JSON-LD
+// author, dan meta description. HANYA metadata yang dipakai dari sini;
+// daftar chapter tetap dari API (SSR bisa stale: data-total-chapters
+// tertinggal 1 di belakang rilis baru).
+async function hipmhSsrWorks(mid) {
+  const headers = new Headers();
+  headers.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+  headers.set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
+  headers.set("Referer", "https://m.hipmh.com/");
+  let html = "";
+  try {
+    const res = await safeFetch(`${HIPMH_BASE}/works/${encodeURIComponent(mid)}`, { method: "GET", headers });
+    if (res.ok) html = await res.text();
+  } catch { return null; }
+  if (!html || html.length < 200) return null; // body 0 byte (client ditolak) -> tetap jalan tanpa metadata
+  const pick = (re) => (re.exec(html) || [])[1] || "";
+  const ogImage = pick(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i);
+  const cover = pick(/data-cover="([^"]+)"/) || (ogImage ? (ogImage.startsWith("http") ? ogImage : `${HIPMH_BASE}${ogImage}`) : "");
+  const title = pick(/data-title="([^"]+)"/) || pick(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i).replace(/ - 嬉皮漫畫$/, "").trim();
+  const author = pick(/\s*"author"\s*:\s*\{[^{}]*"name"\s*:\s*"([^"]+)"/);
+  const synopsis = pick(/<meta[^>]+(?:name="description"|property="og:description")[^>]+content="([^"]+)"/i);
+  return {
+    title: title || mid,
+    cover,
+    author,
+    synopsis: synopsis || ""
+  };
+}
+
 // Resolve hid frontend (b64url("m:<mid>-c:<cid>")-suffix) ke api-hid
 // (b64url("c:<cid>")-suffix). html reader memuat `data-api-hid`.
 async function hipmhResolveApiHid(frontendHid) {
@@ -692,12 +737,35 @@ async function handleHipmhUrl(request, targetUrl) {
   if (seriesM) {
     const slug = seriesM[1];
     const mid = slug.split("-")[0];
-    const info = await hipmhApiGet(`/v1/manga?mid=${encodeURIComponent(mid)}`);
-    const title = String(info.title || mid).trim();
-    const authorList = (info.authors || []).map((a) => a && a.name).filter(Boolean).join(", ");
-    const cover = info.vertical_image_url ? HIPMH_COVER_BASE + info.vertical_image_url : "";
-    const status = { ongoing: "ongoing", completed: "completed", hiatus: "hiatus" }[info.status] || "";
-    const synopsis = String(info.description || "");
+    // Metadata: API /v1/manga sering 404 ("Manga not found") untuk mid yang
+    // chapter-nya hidup (terverifikasi live 2026-12: mid bToxNTY1NA).
+    // Fallback: halaman SSR m.hipmh.com/works/{mid} — Nuxt SSR memuat
+    // data-title/data-cover/JSON-LD author/meta description untuk client
+    // HTTP biasa (respons penuh, bukan shell JS). Daftar chapter tetap
+    // dari API (sumber paling segar; SSR stale, s-maxage 86400).
+    let title = mid;
+    let authorList = "";
+    let cover = "";
+    let status = "";
+    let synopsis = "";
+    try {
+      const info = await hipmhApiGet(`/v1/manga?mid=${encodeURIComponent(mid)}`);
+      title = String(info.title || mid).trim();
+      authorList = (info.authors || []).map((a) => a && a.name).filter(Boolean).join(", ");
+      cover = info.vertical_image_url ? HIPMH_COVER_BASE + info.vertical_image_url : "";
+      status = { ongoing: "ongoing", completed: "completed", hiatus: "hiatus" }[info.status] || "";
+      synopsis = String(info.description || "");
+    } catch (apiErr) {
+      const ssr = await hipmhSsrWorks(mid);
+      if (ssr) {
+        title = ssr.title || title;
+        authorList = ssr.author;
+        cover = ssr.cover;
+        synopsis = ssr.synopsis;
+      }
+      // Kalau API dan SSR sama-sama gagal, tetap lanjut: daftar chapter
+      // (di bawah) biasanya tetap hidup dan itulah inti fitur series.
+    }
 
     // Kumpulkan semua chapter (paginasi, 50/halaman, batas 40 hal).
     // PENTING (sesuai referensi app Android TrialFetch/HipmhSource.kt):
@@ -926,18 +994,54 @@ async function searchJjaptoon(request, reqUrl, query) {
 // Tiap hasil: <a href=".../manga/{slug}/" ... class="card"> — judul diambil
 // dari alt cover, fallback ke <div class="subject"> karena kartu pertama
 // memakai ikon platform (alt kosong) sebelum cover aslinya.
-// GoodToon sering menolak IP egress Cloudflare (403/502). Jina Reader
-// bisa mengembalikan HTML asli halaman, jadi dipakai sebagai fallback
-// terakhir. Gambar dari CDN img.goodtoon* juga sering 403 (IP egress
-// diblokir) — saat itu di-proxy lewat translate.goog (lihat allowlist
-// translate.goog di ALLOWED_HOST_SUFFIXES dan fallback di proxy gambar).
+// GoodToon sering menolak IP egress Cloudflare (403/502 — terverifikasi
+// 2026-12: semua domain goodtoonNNN balas 403 dari egress worker, padahal
+// browser user normal). Fallback utama: penerjemah Google —
+// https://{host-tanpa-titik}.translate.goog mem-proxy halaman apa adanya
+// (200, konten lengkap; terverifikasi live untuk search /?s=, halaman
+// series, DAN fragment AJAX chapter). HTML hasil penerjemah menuliskan
+// host translate.goog + query _x_tr_*, jadi goodtoonTranslateNormalize()
+// memulihkannya ke origin native sebelum di-parse. Jina Reader tetap
+// dipertahankan sebagai fallback terakhir. Gambar dari CDN img.goodtoon*
+// juga sering 403 (IP egress diblokir) — saat itu di-proxy lewat
+// translate.google.com/translate?u=... (lihat allowlist translate.goog /
+// googleusercontent.com dan fallback di proxy gambar).
 const GOODTOON_HTML_CACHE = new Map(); // URL -> { text, at }
+
+// "https://www.goodtoon018.com/x" -> "https://www-goodtoon018-com.translate.goog/x"
+// Query asli dipertahankan, lalu param _x_tr_* disisipkan (dibutuhkan
+// penerjemah untuk membalas 200; tanpa _x_tr_* balas 400).
+function goodtoonTranslateUrl(url) {
+  const u = new URL(url);
+  const host = u.host.replace(/^www\./, "www-").replace(/\./g, "-");
+  const qs = u.search || "";
+  const trParams = "_x_tr_sl=auto&_x_tr_tl=zh-CN&_x_tr_hl=zh-CN";
+  const sep = qs ? "&" : "?";
+  return `https://${host}.translate.goog${u.pathname}${qs}${sep}${trParams}`;
+}
+
+// Pulihkan URL native dari HTML hasil penerjemah Google: host
+// translate.goog -> origin asli, buang query _x_tr_* yang disisipkan.
+function goodtoonTranslateNormalize(html, nativeOrigin) {
+  const host = nativeOrigin.replace(/^https?:\/\//, "").replace(/^www\./, "www-").replace(/\./g, "-");
+  const transHost = `https://${host}.translate.goog`;
+  let out = html.split(transHost).join(nativeOrigin.replace(/\/$/, ""));
+  out = out
+    .replace(/_x_tr_[a-z]+=[^&"<>\\s]*/gi, "")
+    .replace(/(&amp;){2,}/g, "&amp;")
+    .replace(/\?&amp;(?=")/g, "")
+    .replace(/\?(&+)(?=")/g, "");
+  return out;
+}
 
 async function fetchGoodtoonHtml(url, headers, method = "GET") {
   // Cache 5 menit supaya halaman yang sama tidak berulang kali meminta
-  // ke Jina (IP egress Cloudflare sering kena 429).
+  // ke fallback (egress Cloudflare sering kena 403/429).
   const cached = GOODTOON_HTML_CACHE.get(url);
   if (cached && Date.now() - cached.at < 300000) return cached.text;
+  let lastStatus = 0;
+
+  // 1) Langsung ke origin (403 lazim dari egress Cloudflare).
   try {
     const res = await safeFetch(url, { method, headers });
     if (res.ok) {
@@ -945,8 +1049,30 @@ async function fetchGoodtoonHtml(url, headers, method = "GET") {
       GOODTOON_HTML_CACHE.set(url, { text, at: Date.now() });
       return text;
     }
+    lastStatus = res.status;
     if (res.body) { try { await res.body.cancel(); } catch (_) {} }
-  } catch (e) { /* coba fallback */ }
+  } catch (e) { /* lanjut ke fallback */ }
+
+  // 2) Penerjemah Google (hanya GET — fragment AJAX chapter pun bisa
+  // diambil GET ?t=1, terverifikasi 200).
+  if (method === "GET") {
+    try {
+      const native = new URL(url).origin;
+      const res = await safeFetch(goodtoonTranslateUrl(url), {
+        method: "GET",
+        headers: new Headers({ "User-Agent": headers.get("User-Agent") || "Mozilla/5.0" })
+      });
+      if (res.ok) {
+        const text = goodtoonTranslateNormalize(await res.text(), native);
+        GOODTOON_HTML_CACHE.set(url, { text, at: Date.now() });
+        return text;
+      }
+      lastStatus = res.status;
+      if (res.body) { try { await res.body.cancel(); } catch (_) {} }
+    } catch (e) { /* lanjut ke Jina */ }
+  }
+
+  // 3) Jina Reader (fallback terakhir, kuota terbatas).
   const raw = url.replace(/^https?:\/\//, "");
   const targets = [
     "https://r.jina.ai/http://" + raw,
@@ -955,7 +1081,6 @@ async function fetchGoodtoonHtml(url, headers, method = "GET") {
   const jinaHeaders = new Headers();
   jinaHeaders.set("x-return-format", "html");
   jinaHeaders.set("User-Agent", "Mozilla/5.0");
-  let lastStatus = 0;
   for (let attempt = 0; attempt < 5; attempt++) {
     const suffix = attempt > 1 ? "?_t=" + Date.now() : "";
     const target = targets[attempt % 2] + suffix;
@@ -985,7 +1110,7 @@ async function fetchGoodtoonHtml(url, headers, method = "GET") {
     } catch (e) { lastStatus = 0; }
     await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
   }
-  throw new Error(`HTTP ${lastStatus} pada fallback GoodToon`);
+  throw new Error(`HTTP ${lastStatus || "?"} pada GoodToon dan semua fallback`);
 }
 
 async function searchGoodtoon(request, reqUrl, query) {
@@ -1049,6 +1174,117 @@ async function searchGoodtoon(request, reqUrl, query) {
 const RUMANHUA_PARAMS_KEY = "9S8$vJnU2ANeSRoF";
 const RUMANHUA_IMAGE_KEY = "my2ecret782ecret";
 
+// ===== Rumanhua2 (CMS baru, domain aktif 2026-12) =======================
+// Domain lama rumanhua.org mati (530). rumanhua2: halaman chapter TIDAK
+// memuat URL gambar langsung — ada <div class="readerContainer"
+// data-id="N"> + <input id="secretData"> dan script inline Packer
+// (jsjiami v6) yang menghasilkan var __c0rst96. Script statis
+// /static/js/all2.js lalu menjalankan pipeline (diverifikasi byte-identik
+// dengan eksekusi all2.js asli di Node, 3 chapter live, 2026-12-28):
+//   key  = base64decode(KEYS[dataId])
+//   s1   = b64decode(__c0rst96)
+//   x    = s1 XOR key (siklus)
+//   urls = JSON.parse(b64decode(x))
+// Hasilnya URL signed p?-zhuxiaobang-sign.shimolife.com (boleh
+// di-fetch langsung tanpa Referer — sudah teruji).
+// data-id berbeda tiap halaman muat (rotasi acak 0–9 memilih kunci).
+const RUMAN2_BASE = "http://www.rumanhua2.com";
+const RUMAN2_KEY_B64 = [
+  "c21raHkyNTg=", "c21rZDk1ZnY=", "bWQ0OTY5NTI=", "Y2Rjc2R3cQ==",
+  "dmJmc2EyNTY=", "Y2F3ZjE1MWM=", "Y2Q1NmN2ZGE=", "OGtpaG50OQ==",
+  "ZHNvMTV0bG8=", "NWtvNnBsaHk="
+];
+const RUMAN2_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+
+// Unpacker Packer (jsjiami) standar v4 — replikasi decoder on-page tanpa
+// eval/new Function (dilarang di Workers).
+function rumPackerUnpack(p, a, c, keys) {
+  function enc(x) {
+    let out = "";
+    let v = x;
+    for (;;) {
+      const r = v % a;
+      out += r > 35 ? String.fromCharCode(r + 29) : "0123456789abcdefghijklmnopqrstuvwxyz"[r];
+      v = Math.floor(v / a);
+      if (v === 0) break;
+    }
+    return out.split("").reverse().join("");
+  }
+  const map = Object.create(null);
+  for (let i = 0; i < c; i++) {
+    const k = i < keys.length ? keys[i] : "";
+    map[enc(i)] = k || enc(i);
+  }
+  return p.replace(/\b\w+\b/g, (w) => (map[w] !== undefined ? map[w] : w));
+}
+
+// Escape string single-quoted JS literal di HTML (data live 2026-12 bebas
+// escape, tapi tetap ditangani supaya varian halaman berikutnya aman).
+function rumUnescJs(s) {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\" && i + 1 < s.length) {
+      const nx = s[i + 1];
+      if (nx === "\\" || nx === "'") { out += nx; i++; continue; }
+      if (nx === "n") { out += "\n"; i++; continue; }
+      if (nx === "t") { out += "\t"; i++; continue; }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+// Base64 decode ala all2.js: blok 4 char, posisi '=' menandai sisa byte.
+function rumB64Decode(s) {
+  let out = "";
+  for (let i = 0; i < s.length; i += 4) {
+    const idx = (j) => (j < s.length ? RUMAN2_B64.indexOf(s[j]) : 0);
+    const c1 = idx(i), c2 = idx(i + 1), c3 = idx(i + 2), c4 = idx(i + 3);
+    const v = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4;
+    if (c3 === 0x40) out += String.fromCharCode((v >> 16) & 0xff);
+    else if (c4 === 0x40) out += String.fromCharCode((v >> 8) & 0xff, v & 0xff);
+    else out += String.fromCharCode((v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff);
+  }
+  return out;
+}
+
+// Dari HTML chapter rumanhua2 → daftar URL gambar (lihat catatan di atas).
+function rumDecodeChapterImages(html) {
+  const didM = /readerContainer[^>]*data-id="(\d+)"/.exec(html);
+  if (!didM) throw new Error("Rumanhua2: data-id chapter tidak ditemukan — struktur halaman berubah.");
+  const dataId = parseInt(didM[1], 10);
+  if (dataId >= RUMAN2_KEY_B64.length) {
+    throw new Error(`Rumanhua2: data-id ${dataId} di luar tabel kunci (0–${RUMAN2_KEY_B64.length - 1}) — all2.js mungkin ter-update.`);
+  }
+  const scriptRe = /<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/g;
+  let payload = null;
+  let m;
+  while ((m = scriptRe.exec(html)) !== null) {
+    if (!m[1].trimStart().startsWith("eval(")) continue;
+    const pm = /\}\('(.*)',(\d+),(\d+),'(.*)'\.split\('\|'\),0,\{\}\)/.exec(m[1]);
+    if (!pm) continue;
+    const unpacked = rumPackerUnpack(
+      rumUnescJs(pm[1]),
+      parseInt(pm[2], 10),
+      parseInt(pm[3], 10),
+      rumUnescJs(pm[4]).split("|")
+    );
+    const km = /__c0rst96="([^"]+)"/.exec(unpacked);
+    if (km) { payload = km[1]; break; }
+  }
+  if (!payload) throw new Error("Rumanhua2: payload __c0rst96 tidak ditemukan.");
+  const key = atob(RUMAN2_KEY_B64[dataId]);
+  const s1 = rumB64Decode(payload);
+  let x = "";
+  for (let i = 0; i < s1.length; i++) x += String.fromCharCode(s1.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+  const urls = JSON.parse(rumB64Decode(x));
+  if (!Array.isArray(urls) || urls.length === 0) {
+    throw new Error("Rumanhua2: daftar gambar kosong setelah decode.");
+  }
+  return urls;
+}
+
 async function decryptRumanhuaParams(paramsBase64) {
   // Situs menyimpan blob base64 dengan escape JS literal: \/ dan \uXXXX
   // (mis. \u002b = '+'). atob() menolak karakter '\' -> "Invalid character".
@@ -1109,29 +1345,40 @@ async function handleRumanhuaImage(request, reqUrl) {
 // <div class="item ib">...<a href="/news/{id}">...<img class="cover"
 // src="{cover}">...<p class="title"><a>...</a></p>
 async function searchRumanhua(request, query) {
+  // Domain aktif rumanhua2.com (2026-12): pencarian = POST /s field k=.
+  // Domain lama rumanhua.org sudah mati (HTTP 530). Kartu hasil:
+  // <a href="/{kode}/"><div class="edit-top"><img data-src="{cover}">
+  // <p class="e-title">{judul}</p><p class="tip">{author}</p></a>
+  // (diverifikasi live 2026-12-28: k=斗罗 18 kartu; k tanpa hasil balas
+  // 200 tanpa kartu — bukan error).
   const headers = new Headers();
   headers.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
   headers.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
-  headers.set("Referer", "https://www.rumanhua.org/");
+  headers.set("Accept-Language", "zh-CN,zh;q=0.9");
+  headers.set("Referer", RUMAN2_BASE + "/");
+  headers.set("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
 
-  const url = "https://www.rumanhua.org/index.php/search?key=" + encodeURIComponent(query);
-  const res = await safeFetch(url, { method: "GET", headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status} pada halaman pencarian`);
+  const res = await safeFetch(RUMAN2_BASE + "/s", {
+    method: "POST",
+    headers,
+    body: "k=" + encodeURIComponent(query)
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} pada halaman pencarian Rumanhua2`);
   const html = await res.text();
 
-  const re = /<div class="item ib"[^>]*>[\s\S]*?<a href="(\/news\/\d+)">[\s\S]*?<img class="cover" src="([^"]+)"[^>]*>[\s\S]*?<p class="title"><a[^>]*>([^<]+)<\/a>/gi;
+  const re = /<a href="\/([A-Za-z0-9]{5,10})\/">[\s\S]{0,600}?data-src="([^"]+)"[^>]*>[\s\S]{0,200}?<p class="e-title">([^<]+)<\/p>[\s\S]{0,200}?<p class="tip">([^<]*)<\/p>/gi;
   const seen = new Set();
   const results = [];
   let m;
   while ((m = re.exec(html)) !== null) {
-    const path = m[1];
-    if (seen.has(path)) continue;
-    seen.add(path);
+    const code = m[1].trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
     results.push({
       title: m[3].trim(),
-      url: `https://www.rumanhua.org${path}`,
-      cover: m[2].trim(),
-      author: ""
+      url: `${RUMAN2_BASE}/${code}/`,
+      cover: m[2].trim().replace(/&amp;/g, "&"),
+      author: (m[4] || "").trim()
     });
     if (results.length >= 30) break;
   }
@@ -1203,7 +1450,9 @@ export default {
     // jjabtoon: GET /api/webtoons?search=, koudaimh: 2 langkah
     // GET /search lalu GET /search?q=&__searchtoken__=,
     // jjaptoon: GET /search?q=, goodtoon: GET /?s= via goodtoon.top yang
-    // redirect otomatis ke domain aktif, rumanhua: GET /index.php/search?key=).
+    // redirect otomatis ke domain aktif [fallback translate.goog],
+    // rumanhua: POST /s field k= di rumanhua2.com [domain aktif 2026-12;
+    // rumanhua.org lama sudah mati]).
     // Manwa SENGAJA tidak disediakan:
     // situsnya memang tidak punya menu pencarian sama sekali (diverifikasi
     // user dari akses langsung + 403 dari probe luar) — daripada
@@ -1847,27 +2096,34 @@ export default {
         const pageHtml = await fetchGoodtoonHtml(targetUrl.toString(), pageHeaders);
         let chaptersHtml = "";
         try {
-          // AJAX hanya dicoba langsung. Jangan lewat Jina — endpoint ini
-          // butuh POST + X-Requested-With dan Jina cuma GET (boros kuota).
+          // POST adalah bentuk asli endpoint Madara.
           const ajaxRes = await safeFetch(ajaxUrl, { method: "POST", headers: ajaxHeaders });
           if (!ajaxRes.ok) throw new Error(`HTTP ${ajaxRes.status}`);
           chaptersHtml = await ajaxRes.text();
-        } catch (e) {
-          // AJAX diblokir: daftar chapter ada di <option value="..."> pada
-          // halaman chapter terbaru.
-          const latestM = pageHtml.match(/class="btn-latest-ep"[^>]*href="([^"]+)"/i) ||
-                          pageHtml.match(/href="([^"]+)"[^>]*class="btn-latest-ep"/i);
-          const fallbackUrl = latestM ? latestM[1] : targetUrl.toString();
-          const chapHtml = await fetchGoodtoonHtml(fallbackUrl, pageHeaders);
-          const optRe = /<option value="([^"]+)"[^>]*>([^<]*)<\/option>/gi;
-          let om;
-          const opts = [];
-          while ((om = optRe.exec(chapHtml)) !== null) {
-            if (om[1].includes("/manga/")) {
-              opts.push(`<a href="${om[1]}">${om[2].trim()}</a>`);
+        } catch (postErr) {
+          // Endpoint yang sama membalas GET ?t=1 dengan fragment IDENTIK
+          // (terverifikasi live 2026-12: 200, isi sama dengan POST) — dan
+          // lewat fetchGoodtoonHtml ia ikut dapat fallback translate.goog
+          // saat egress langsung diblokir 403.
+          try {
+            chaptersHtml = await fetchGoodtoonHtml(ajaxUrl, ajaxHeaders, "GET");
+          } catch (getErr) {
+            // AJAX total diblokir: daftar chapter ada di <option
+            // value="..."> pada halaman chapter terbaru.
+            const latestM = pageHtml.match(/class="btn-latest-ep"[^>]*href="([^"]+)"/i) ||
+                            pageHtml.match(/href="([^"]+)"[^>]*class="btn-latest-ep"/i);
+            const fallbackUrl = latestM ? latestM[1] : targetUrl.toString();
+            const chapHtml = await fetchGoodtoonHtml(fallbackUrl, pageHeaders);
+            const optRe = /<option value="([^"]+)"[^>]*>([^<]*)<\/option>/gi;
+            let om;
+            const opts = [];
+            while ((om = optRe.exec(chapHtml)) !== null) {
+              if (om[1].includes("/manga/")) {
+                opts.push(`<a href="${om[1]}">${om[2].trim()}</a>`);
+              }
             }
+            chaptersHtml = opts.join("\n");
           }
-          chaptersHtml = opts.join("\n");
         }
 
         const chapterLinkRe = /<a href="([^"]+)">\s*(?:<span class="up-badge-inline">UP<\/span>)?([^<]*)<\/a>/g;
@@ -2673,6 +2929,156 @@ export default {
         }, null, 2), { status: 200, headers: { ...corsHeaders(request), "Content-Type": "application/json" }});
       } catch (err) {
         return new Response(JSON.stringify({ error: "koudaimh series fetch failed", detail: err.message }), { status: 502, headers: { ...corsHeaders(request), "Content-Type": "application/json" }});
+      }
+    }
+
+    // rumanhua2.com (domain aktif 2026-12): URL CHAPTER ({kode}/{ch}.html).
+    // Halaman memuat daftar gambar lewat JS (lihat rumDecodeChapterImages)
+    // — URL signed shimolife, image_encrypted: false sehingga frontend
+    // memakai generic proxy (shimolife.com sudah di allowlist).
+    const rumanhua2ChapterMatch = targetUrl.href.match(/^https?:\/\/(?:www\.)?rumanhua2\.com\/([A-Za-z0-9]{5,10})\/([A-Za-z0-9]{5,10})\.html(?:[?#].*)?$/);
+    if (rumanhua2ChapterMatch) {
+      const bookCode = rumanhua2ChapterMatch[1];
+      const chapCode = rumanhua2ChapterMatch[2];
+
+      const pageHeaders = new Headers();
+      pageHeaders.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+      pageHeaders.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+      pageHeaders.set("Accept-Language", "zh-CN,zh;q=0.9");
+      pageHeaders.set("Referer", RUMAN2_BASE + "/");
+
+      try {
+        const pageRes = await safeFetch(targetUrl.toString(), { method: "GET", headers: pageHeaders });
+        if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
+        const html = await pageRes.text();
+
+        let comicTitle = "";
+        const crumb = new RegExp(`<a href="/${bookCode}/"[^>]*title="([^"]+)"`).exec(html);
+        if (crumb) comicTitle = crumb[1].trim();
+        const chapH1 = /<h1 class="chaptername_title"[^>]*>([^<]+)<\/h1>/.exec(html);
+        const chapterTitle = chapH1 ? chapH1[1].trim() : chapCode;
+
+        let images;
+        try {
+          images = rumDecodeChapterImages(html);
+        } catch (decodeErr) {
+          return new Response(JSON.stringify({
+            error: "rumanhua2 chapter decode failed",
+            detail: decodeErr.message,
+            note: "Pipeline decode (script Packer inline + all2.js) gagal — struktur halaman atau versi all2.js mungkin berubah.",
+            debug: { bookCode, chapCode, decodeError: decodeErr.message }
+          }), { status: 502, headers: { ...corsHeaders(request), "Content-Type": "application/json" } });
+        }
+
+        return new Response(JSON.stringify({
+          source: "rumanhua",
+          type: "chapter",
+          chapter_code: chapCode,
+          comic_code: bookCode,
+          comic_title: comicTitle,
+          chapter_title: chapterTitle,
+          image_encrypted: false,
+          referer: targetUrl.toString(),
+          total_images: images.length,
+          images: images.map((u, i) => ({ page: i + 1, url: u }))
+        }, null, 2), { status: 200, headers: { ...corsHeaders(request), "Content-Type": "application/json" } });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "rumanhua2 chapter fetch failed", detail: err.message }), { status: 502, headers: { ...corsHeaders(request), "Content-Type": "application/json" } });
+      }
+    }
+
+    // rumanhua2.com: URL SERIES ({kode}/). Halaman memuat ±28 chapter
+    // TERBARU; daftar lengkap via POST /morechapter {id} (JSON
+    // {code:"200", data:[{chapterid,chaptername}]}). Metadata: h1.name_mh,
+    // meta og:image/og:author, og:novel:latest_chapter_name.
+    const rumanhua2SeriesMatch = targetUrl.href.match(/^https?:\/\/(?:www\.)?rumanhua2\.com\/([A-Za-z0-9]{5,10})\/?(?:[?#].*)?$/);
+    if (rumanhua2SeriesMatch) {
+      const bookCode = rumanhua2SeriesMatch[1];
+
+      const pageHeaders = new Headers();
+      pageHeaders.set("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36");
+      pageHeaders.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+      pageHeaders.set("Accept-Language", "zh-CN,zh;q=0.9");
+      pageHeaders.set("Referer", RUMAN2_BASE + "/");
+
+      try {
+        const pageRes = await safeFetch(targetUrl.toString(), { method: "GET", headers: pageHeaders });
+        if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
+        const html = await pageRes.text();
+
+        const comicTitle =
+          /<h1[^>]*class="name_mh"[^>]*>([^<]+)<\/h1>/i.exec(html)?.[1]?.trim() ||
+          /property="og:title"[^>]*content="([^"]+)"/i.exec(html)?.[1]?.split("_")[0]?.trim() || bookCode;
+        const cover =
+          /property="og:image"[^>]*content="([^"]+)"/i.exec(html)?.[1]?.replace(/&amp;/g, "&") || "";
+        const author =
+          /property="og:author"[^>]*content="([^"]+)"/i.exec(html)?.[1]?.trim() || "";
+
+        // Chapter dari halaman (±28 terbaru, urut menurun) + merge
+        // /morechapter (sisa chapter sampai prolog). Kegagalan
+        // /morechapter tidak fatal — daftar pendek tetap berguna.
+        const chapters = [];
+        const seen = new Set();
+        const pageChapRe = new RegExp(`<a href="/${bookCode}/([A-Za-z0-9]{5,10})\\.html">\\s*<li>([^<]+)</li>`, "gi");
+        let m2;
+        while ((m2 = pageChapRe.exec(html)) !== null) {
+          if (seen.has(m2[1])) continue;
+          seen.add(m2[1]);
+          chapters.push({
+            chapter_id: m2[1],
+            chapter_title: m2[2].trim(),
+            url: `${RUMAN2_BASE}/${bookCode}/${m2[1]}.html`
+          });
+        }
+        try {
+          const moreHeaders = new Headers(pageHeaders);
+          moreHeaders.set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+          moreHeaders.set("X-Requested-With", "XMLHttpRequest");
+          moreHeaders.set("Referer", targetUrl.toString());
+          const moreRes = await safeFetch(RUMAN2_BASE + "/morechapter", {
+            method: "POST", headers: moreHeaders, body: "id=" + encodeURIComponent(bookCode)
+          });
+          if (moreRes.ok) {
+            const more = await moreRes.json();
+            if (String(more.code) === "200" && Array.isArray(more.data)) {
+              for (const row of more.data) {
+                const code = String(row.chapterid || "");
+                if (!code || seen.has(code)) continue;
+                seen.add(code);
+                chapters.push({
+                  chapter_id: code,
+                  chapter_title: String(row.chaptername || "").trim() || `Chapter ${code}`,
+                  url: `${RUMAN2_BASE}/${bookCode}/${code}.html`
+                });
+              }
+            }
+          }
+        } catch { /* /morechapter down: daftar halaman tetap dipakai */ }
+
+        if (chapters.length === 0) {
+          return new Response(
+            JSON.stringify({
+              error: "No chapters found in rumanhua2 series page",
+              note: "Expected <a href=\"/{kode}/{ch}.html\"><li>…</li></a> entries. The site may have changed its markup.",
+              debug: { bookCode }
+            }),
+            { status: 404, headers: { ...corsHeaders(request), "Content-Type": "application/json" } }
+          );
+        }
+
+        return new Response(JSON.stringify({
+          source: "rumanhua",
+          type: "series",
+          book_id: bookCode,
+          comic_code: bookCode,
+          comic_title: comicTitle,
+          cover,
+          author,
+          total_chapters: chapters.length,
+          chapters
+        }, null, 2), { status: 200, headers: { ...corsHeaders(request), "Content-Type": "application/json" } });
+      } catch (err) {
+        return new Response(JSON.stringify({ error: "rumanhua2 series fetch failed", detail: err.message }), { status: 502, headers: { ...corsHeaders(request), "Content-Type": "application/json" } });
       }
     }
 

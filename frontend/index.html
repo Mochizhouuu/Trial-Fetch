@@ -1710,15 +1710,14 @@
       <button type="button" class="search-chip" data-source="hipmh">HipMH</button>
       <button type="button" class="search-chip" data-source="goodtoon">GoodToon</button>
       <button type="button" class="search-chip" data-source="jjabtoon">Jjabtoon</button>
-      <!-- Rumanhua DINONAKTIFKAN sementara (chip disembunyikan): origin
-        (192.3.216.80, tanpa CDN) memblokir IP egress Cloudflare Workers
-        dengan 403 — terverifikasi dari worker production, padahal dari IP
-        lain 200 normal. Kode handler + config dipertahankan supaya tinggal
-        nyalakan lagi kalau blokirnya dibuka (cukup kembalikan chip +
-        entri SEARCH_SOURCES di bawah). -->
-       <!-- <button type="button" class="search-chip" data-source="rumanhua">Rumanhua</button> -->
-       <!-- Manwang search DINONAKTIFKAN: origin memblokir IP Cloudflare secara permanen -->
-       <!-- <button type="button" class="search-chip" data-source="manwang">Manwang</button> -->
+      <!-- Rumanhua sempat dinonaktifkan lama karena domain LAMA (rumanhua.org /
+        192.3.216.80) memblokir IP egress Cloudflare dengan 403. Domain
+        BARU rumanhua2.com (2026-12) melayani POST /s tanpa blokir
+        (terverifikasi live), jadi chip + entri SEARCH_SOURCES di bawah
+        diaktifkan lagi. -->
+      <button type="button" class="search-chip" data-source="rumanhua">Rumanhua</button>
+      <!-- Manwang search DINONAKTIFKAN: origin memblokir IP Cloudflare secara permanen -->
+      <!-- <button type="button" class="search-chip" data-source="manwang">Manwang</button> -->
     </div>
     <div class="search-results" id="search-results" style="display:none"></div>
   </div>
@@ -2552,13 +2551,13 @@
     // tetap ada walau halaman dimuat ulang. Tombol Simpan ada di modal series.
     // ============================================================
 
-    // 'rumanhua' dan 'manwang' sengaja TIDAK ada di pencarian (lihat komentar
-    // chip di atas): Rumanhua web masih menunjuk domain lama yang mati,
-    // sedangkan Manwang memblokir IP egress Cloudflare khusus endpoint
-    // search (series & chapter tetap bisa lewat tempel URL).
-    // Jjabtoon diaktifkan lagi karena API JSON-nya sehat. Jjaptoon/Koudaimh
+    // 'manwang' sengaja TIDAK ada di pencarian: origin memblokir IP egress
+    // Cloudflare secara permanen untuk endpoint search (series & chapter
+    // tetap bisa lewat tempel URL). Rumanhua aktif lagi sejak migrasi ke
+    // rumanhua2.com (2026-12): POST /s + decode chapter via all2.js.
+    // Jjabtoon diaktifkan karena API JSON-nya sehat. Jjaptoon/Koudaimh
     // tetap nonaktif di pencarian web; Koudaimh diganti HipMH.
-    const SEARCH_SOURCES = ['baozimh', 'wmanhua', 'hipmh', 'goodtoon', 'jjabtoon'];
+    const SEARCH_SOURCES = ['baozimh', 'wmanhua', 'hipmh', 'goodtoon', 'jjabtoon', 'rumanhua'];
     const SEARCH_SOURCE_NAMES = { baozimh: 'Baozimh', wmanhua: 'Wmanhua', hipmh: 'HipMH', goodtoon: 'GoodToon', jjabtoon: 'Jjabtoon', rumanhua: 'Rumanhua', manwang: 'Manwang' };
     // State tab ditaruh di sini (awal, sebelum renderSavedSeries() dipanggil
     // saat muat) — bukan di section tab di bawah — supaya tidak kena
@@ -3154,8 +3153,11 @@
         if (hostname === 'wmanhua.com') return 'wmanhua';
         if (/^jjabtoon\d*\.(com|net|vip|xyz|top|me)$/.test(hostname) && /\/episodes\/\d+/.test(value)) return 'jjabtoon';
         // Rumanhua: chapter /show/{kode}.html (situs kembar Manwang, backend
-        // sama — gambar terenkripsi jsjiami, dibuka worker).
+        // sama — gambar terenkripsi jsjiami, dibuka worker). Domain aktif
+        // 2026-12: rumanhua2.com dengan chapter /{kode}/{chKode}.html
+        // (gambar hasil decode all2.js, URL signed shimolife).
         if (hostname === 'rumanhua.org' || hostname.endsWith('.rumanhua.org')) return 'rumanhua';
+        if (hostname === 'rumanhua2.com' || hostname.endsWith('.rumanhua2.com')) return 'rumanhua';
         // Manwang: situs kembar Rumanhua — chapter /chapter/{book}-{id}.html.
         if (hostname === 'manwang.net' || hostname.endsWith('.manwang.net')) return 'manwang';
       } catch(e) { return null; }
@@ -3171,7 +3173,8 @@
         const url = new URL(value);
         const hostname = url.hostname.replace(/^www\./, '');
         if (hostname === 'wmanhua.com') {
-          const match = value.match(/wmanhua\.com\/comic\/(\d+)\.html/);
+          // id bisa numerik atau slug (varian 高清版: "doupocangqiong").
+          const match = value.match(/wmanhua\.com\/comic\/([a-z0-9-]+)\.html/i);
           if (match) return { source: 'wmanhua', comicId: match[1] };
         }
         if (hostname === 'baozimh.com' || hostname === 'twmanga.com') {
@@ -3182,10 +3185,11 @@
           const match = value.match(/(?:baozimh\.com|twmanga\.com)\/comic\/([^/?#]+)\/?(?:[?#]|$)/);
           if (match && match[1] !== 'chapter') return { source: 'baozimh', comicId: match[1] };
         }
-        // HipMH: series-nya /series/{slug} di m.hipmh.com — data diambil
-        // worker lewat API (handleHipmhUrl), comicId tidak dipakai.
+        // HipMH: series-nya /works/{slug} (URL hidup 2026-12) atau
+        // /series/{slug} (masih diterima situs) di m.hipmh.com — data
+        // diambil worker lewat API + fallback SSR, comicId tidak dipakai.
         if (hostname === 'm.hipmh.com') {
-          const match = value.match(/\/series\/([^/]+)/);
+          const match = value.match(/\/(?:series|works)\/([^/]+)/);
           if (match) return { source: 'hipmh', comicId: '' };
         }
         // GoodToon: series-nya /manga/{slug}/ TANPA segmen nomor chapter di
@@ -3200,6 +3204,13 @@
         if (/^jjabtoon\d*\.(com|net|vip|xyz|top|me)$/.test(hostname)) {
           const match = value.match(/\/webtoons\/(\d+)/);
           if (match) return { source: 'jjabtoon', comicId: match[1] };
+        }
+        if (hostname === 'rumanhua2.com' || hostname.endsWith('.rumanhua2.com')) {
+          // Domain aktif 2026-12: series /{kode}/ (kode 5–10 alfanumerik) —
+          // worker menangani URL penuh (handle rumanhua2 di bawah handler
+          // rumanhua.org lama), comicId tidak dipakai di alur ini.
+          const match = value.match(/rumanhua2\.com\/([A-Za-z0-9]{5,10})\/?(?:[?#]|$)/);
+          if (match) return { source: 'rumanhua', comicId: '' };
         }
         if (hostname === 'rumanhua.org' || hostname.endsWith('.rumanhua.org')) {
           // Series-nya /news/{id} (numerik), chapter-nya /show/{kode}.html —
@@ -3232,7 +3243,9 @@
         },
         goodtoon: {
           name: 'GoodToon',
-          referer: 'https://www.goodtoon015.com/',
+          // Fallback saja (dynamicReferer: true — origin URL user dipakai).
+          // 018 domain aktif 2026-12 (015/016 kini relay 301 ke 018).
+          referer: 'https://www.goodtoon018.com/',
           dynamicReferer: true,
           extractId: (input) => {
             const match = input.match(/\/manga\/([^/]+)\/(?:chapter-)?(\d+)\/?/);
@@ -3276,8 +3289,15 @@
         },
         rumanhua: {
           name: 'Rumanhua',
-          referer: 'https://www.rumanhua.org/',
+          // Domain aktif 2026-12: rumanhua2.com. Gambar chapter = URL
+          // signed shimolife hasil decode all2.js (worker) — tidak wajib
+          // Referer, tapi referer halaman chapter tetap dikirim
+          // (mimikri perilaku browser; di-override downloadReferer =
+          // targetUrl khusus rumanhua di alur unduhan).
+          referer: 'http://www.rumanhua2.com/',
           extractId: (input) => {
+            const r2 = input.match(/rumanhua2\.com\/([A-Za-z0-9]{5,10})\/([A-Za-z0-9]{5,10})\.html/);
+            if (r2) return `${r2[1]}-${r2[2]}`;
             const match = input.match(/rumanhua\.org\/show\/([^/?#.]+)/);
             return match ? match[1] : null;
           },
