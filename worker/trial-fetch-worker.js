@@ -1142,7 +1142,9 @@ async function searchGoodtoon(request, reqUrl, query) {
   }
   if (html === null) throw lastError || new Error("Semua basis pencarian GoodToon gagal");
 
-  const cardRe = /<a href="(https?:\/\/[^/]*goodtoon[^/]*\/manga\/[^"?#]+\/?)"[^>]*class="card(?: [^"]*)?">([\s\S]*?)<\/a>/gi;
+  // Atribut lain bisa menyusul setelah class (live: data-adult/data-bl),
+  // jadi jangan syaratkan class sebagai atribut terakhir sebelum `>`.
+  const cardRe = /<a href="(https?:\/\/[^/]*goodtoon[^/]*\/manga\/[^"?#]+\/?)"[^>]*class="card(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/a>/gi;
   const seen = new Set();
   const results = [];
   let m;
@@ -3731,7 +3733,9 @@ export default {
         const linkReA = /<li[^>]*data-chapter="(\d+)"[^>]*>[\s\S]*?<a[^>]*title="([^"]+)"[^>]*href="(\/chapter\/(\d+)-(\d+))"/g;
         while ((m = linkReA.exec(html)) !== null) {
           const orderMatch = m[0].match(/data-id="(\d+)"/);
-          pushChapter(m[4], m[1], m[2], orderMatch ? parseInt(orderMatch[1]) : null);
+          // URL chapter memakai nomor dari href asli (group 5), bukan
+          // data-chapter (group 1) yang bisa berbeda.
+          pushChapter(m[4], m[5], m[2], orderMatch ? parseInt(orderMatch[1]) : null);
         }
         const linkReB = /href="(\/chapter\/(\d+)-(\d+))"[^>]*>[\s\S]*?<div class="w50">([^<]+)/g;
         while ((m = linkReB.exec(html)) !== null) {
