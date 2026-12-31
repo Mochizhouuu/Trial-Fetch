@@ -2270,17 +2270,23 @@
       const asc = seriesSortOrder === 'asc';
       const indexed = seriesChapters.map((ch, idx) => ({ ch, idx }));
       const chapterNo = (entry) => {
-        // Patokan utama = angka yang TERLIHAT di judul. Beberapa sumber
-        // (HipMH) punya chapter_number API yang tidak sama dengan nomor
-        // di judul, sehingga mengurutkan berdasarkan API membuat daftar
-        // tampak tidak beraturan.
-        const fromTitle = extractChapterNumber(entry.ch.chapter_title);
-        if (fromTitle !== null) return fromTitle;
-        // Worker Wmanhua sekarang mengisi chapter_num dari peringkat id
-        // untuk judul tanpa angka; Baozimh memakai nama chapter_number.
-        if (typeof entry.ch.chapter_num === 'number') return entry.ch.chapter_num;
-        if (typeof entry.ch.chapter_number === 'number') return entry.ch.chapter_number;
-        return null;
+        // Nomor eksplisit dari worker adalah patokan utama: HipMH memakai
+        // chapter_number API (bisa beda dari angka judul; prelude seperti
+        // "预热" tetap punya nomor), Jjabtoon memakai episodeNo (judul bisa
+        // tanpa angka / memuat angka lain), Wmanhua/Baozimh/Koudaimh/
+        // Rumanhua/Manwang/Jjaptoon mengirim chapter_num yang sudah
+        // dinormalisasi. Judul hanya fallback bila worker tidak mengirim
+        // nomor (mis. data lama / Jjaptoon via payload Nuxt).
+        const pick = (v) => {
+          if (v === null || v === undefined || v === '') return null;
+          const n = Number(v);
+          return Number.isFinite(n) ? n : null;
+        };
+        const fromWorker = pick(entry.ch.chapter_num);
+        if (fromWorker !== null) return fromWorker;
+        const fromWorkerAlt = pick(entry.ch.chapter_number);
+        if (fromWorkerAlt !== null) return fromWorkerAlt;
+        return extractChapterNumber(entry.ch.chapter_title);
       };
       indexed.sort((a, b) => {
         const an = chapterNo(a), bn = chapterNo(b);

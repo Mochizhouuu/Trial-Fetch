@@ -1413,6 +1413,210 @@ async function searchManwang(request, query) {
   });
 }
 
+// ============================================================
+// Jjaptoon: helper kripto untuk API daftar chapter resmi
+// ============================================================
+// `GET /api/toons/itemlist?toonId={id}&offset={n}&limit=100&sort=ord`
+// mewajibkan header `sign` = RSA-PKCS1v15("cartoon", pubkey situs) + `os: pc`;
+// respons `{code, data: base64(AES-128-CBC({data:{rows,total}}))}`.
+// WebCrypto TIDAK punya RSA PKCS1v15-encrypt, jadi enkripsi RSA dihitung
+// manual dengan BigInt (modulus/eksponen di-parse dari DER SPKI base64).
+// Live 2026-12: /comics/2531 punya 220 chapter; payload Nuxt halaman hanya
+// memuat 100 chapter terbaru (ord 121..223), jadi API ini satu-satunya jalur
+// yang lengkap.
+function jjapB64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function jjapBytesToB64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+function jjapBytesToBigInt(bytes) {
+  let v = 0n;
+  for (const b of bytes) v = (v << 8n) | BigInt(b);
+  return v;
+}
+
+function jjapBigIntToBytes(value, len) {
+  const out = new Uint8Array(len);
+  let v = value;
+  for (let i = len - 1; i >= 0; i--) {
+    out[i] = Number(v & 0xffn);
+    v >>= 8n;
+  }
+  return out;
+}
+
+function jjapModPow(base, exp, mod) {
+  let result = 1n;
+  let b = base % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return result;
+}
+
+function jjapDerTlv(bytes, off) {
+  const tag = bytes[off];
+  let len = bytes[off + 1];
+  let p = off + 2;
+  if (len & 0x80) {
+    const n = len & 0x7f;
+    len = 0;
+    for (let i = 0; i < n; i++) len = (len << 8) | bytes[p + i];
+    p += n;
+  }
+  return { tag, value: bytes.subarray(p, p + len), next: p + len };
+}
+
+function jjapRsaSign(pubB64, message) {
+  const der = jjapB64ToBytes(pubB64);
+  const seq = jjapDerTlv(der, 0);
+  const inner = seq.value;
+  const alg = jjapDerTlv(inner, 0);
+  const bitStr = jjapDerTlv(inner, alg.next);
+  // BIT STRING diawali 1 byte jumlah unused-bits (= 0).
+  const rsaSeq = jjapDerTlv(bitStr.value.subarray(1), 0);
+  const nTlv = jjapDerTlv(rsaSeq.value, 0);
+  const eTlv = jjapDerTlv(rsaSeq.value, nTlv.next);
+  let nBytes = nTlv.value;
+  if (nBytes[0] === 0) nBytes = nBytes.subarray(1);
+  let eBytes = eTlv.value;
+  if (eBytes[0] === 0) eBytes = eBytes.subarray(1);
+  const n = jjapBytesToBigInt(nBytes);
+  const e = jjapBytesToBigInt(eBytes);
+  const size = nBytes.length;
+
+  const msg = new TextEncoder().encode(message);
+  const psLen = size - 3 - msg.length;
+  if (psLen < 8) throw new Error("RSA key terlalu pendek");
+  const ps = new Uint8Array(psLen);
+  let filled = 0;
+  while (filled < psLen) {
+    const rnd = new Uint8Array(psLen - filled + 8);
+    crypto.getRandomValues(rnd);
+    for (const b of rnd) {
+      if (b !== 0 && filled < psLen) ps[filled++] = b;
+    }
+  }
+  const em = new Uint8Array(size);
+  em[0] = 0x00;
+  em[1] = 0x02;
+  em.set(ps, 2);
+  em[2 + psLen] = 0x00;
+  em.set(msg, 3 + psLen);
+  const c = jjapModPow(jjapBytesToBigInt(em), e, n);
+  return jjapBytesToB64(jjapBigIntToBytes(c, size));
+}
+
+async function jjapAesDecryptB64(keyB64, ivB64, dataB64) {
+  const key = await crypto.subtle.importKey(
+    "raw", jjapB64ToBytes(keyB64), { name: "AES-CBC" }, false, ["decrypt"]
+  );
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-CBC", iv: jjapB64ToBytes(ivB64) },
+    key,
+    jjapB64ToBytes(dataB64)
+  );
+  return new TextDecoder().decode(plain);
+}
+
+async function jjapFetchChapters(origin, pageHtml, comicId) {
+  const pub = (pageHtml.match(/pubkey:\s*"([^"]+)/) || [])[1];
+  const aesKey = (pageHtml.match(/aesKey:\s*"([^"]+)/) || [])[1];
+  const aesIv = (pageHtml.match(/aesIv:\s*"([^"]+)/) || [])[1];
+  if (!pub || !aesKey || !aesIv) throw new Error("config kripto tidak ditemukan");
+  const sign = jjapRsaSign(pub, "cartoon");
+
+  const byOrd = new Map();
+  let offset = 0;
+  let total = Infinity;
+  for (let guard = 0; guard < 30; guard++) {
+    const headers = new Headers();
+    headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
+    headers.set("Accept", "application/json, text/plain, */*");
+    headers.set("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7");
+    headers.set("Referer", `${origin}/comics/${comicId}`);
+    headers.set("os", "pc");
+    headers.set("sign", sign);
+    const res = await safeFetch(
+      `${origin}/api/toons/itemlist?toonId=${encodeURIComponent(comicId)}&offset=${offset}&limit=100&sort=ord`,
+      { method: "GET", headers }
+    );
+    if (!res.ok) throw new Error(`itemlist HTTP ${res.status}`);
+    const body = await res.json();
+    if (!body || typeof body.data !== "string") throw new Error("itemlist response tak terduga");
+    const plain = await jjapAesDecryptB64(aesKey, aesIv, body.data);
+    const root = JSON.parse(plain);
+    const payload = root && root.data;
+    const rows = payload && Array.isArray(payload.rows) ? payload.rows : [];
+    if (payload && Number.isFinite(Number(payload.total))) total = Number(payload.total);
+    for (const row of rows) {
+      const ord = parseInt(row && row.ord, 10);
+      if (!Number.isFinite(ord) || byOrd.has(ord)) continue;
+      byOrd.set(ord, {
+        chapter_id: ord,
+        chapter_title: String(row.name || `${ord}화`).trim(),
+        chapter_num: ord,
+        url: `${origin}/reader/${comicId}/${ord}`
+      });
+    }
+    offset += rows.length;
+    if (rows.length === 0 || offset >= total) break;
+  }
+  return [...byOrd.values()].sort((a, b) => a.chapter_num - b.chapter_num);
+}
+
+// Fallback bila API gagal: baca payload devalue `__NUXT_DATA__` (hanya
+// berisi 100 chapter terbaru). Resolusi SATU hop, sama seperti app Kotlin.
+function jjapNuxtChapters(html, origin, comicId) {
+  const m = /<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  if (!m) return [];
+  let data;
+  try { data = JSON.parse(m[1]); } catch { return []; }
+  if (!Array.isArray(data)) return [];
+  const resolve = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v < data.length ? data[v] : v);
+  const textOf = (v) => { const r = resolve(v); return typeof r === "string" ? r : ""; };
+  const intOf = (v) => { const r = resolve(v); const n = Number(r); return Number.isInteger(n) ? n : null; };
+  let best = null;
+  for (const v of data) {
+    if (!Array.isArray(v) || v.length <= 1) continue;
+    const first = resolve(v[0]);
+    if (!first || typeof first !== "object" || Array.isArray(first)) continue;
+    if (!("id" in first) || !("ord" in first) || !("name" in first)) continue;
+    if (!best || v.length > best.length) best = v;
+  }
+  if (!best) return [];
+  const out = [];
+  const seen = new Set();
+  for (const ref of best) {
+    const o = resolve(ref);
+    if (!o || typeof o !== "object" || Array.isArray(o)) continue;
+    const ord = intOf(o.ord);
+    if (ord === null || seen.has(ord)) continue;
+    seen.add(ord);
+    out.push({
+      chapter_id: ord,
+      chapter_title: textOf(o.name).trim() || `${ord}화`,
+      chapter_num: ord,
+      url: `${origin}/reader/${comicId}/${ord}`
+    });
+  }
+  out.sort((a, b) => a.chapter_num - b.chapter_num);
+  return out;
+}
+
 export default {
   async fetch(request, env) {
     const reqUrl = new URL(request.url);
@@ -1922,25 +2126,28 @@ export default {
         const pageRes = await safeFetch(targetUrl.toString(), { method: "GET", headers: pageHeaders });
         if (!pageRes.ok) throw new Error(`HTTP ${pageRes.status}`);
         const html = await pageRes.text();
+        const origin = targetUrl.origin;
 
-        const chapterLinkRe = /href="\/chapters\/(\d+)"[^>]*data-chapter-list-id="\d+"[\s\S]*?<p class="truncate text-sm font-black text-zinc-100">([^<]+)<\/p>/g;
-
-        const chapters = [];
-        let m;
-        while ((m = chapterLinkRe.exec(html)) !== null) {
-          const [, chapterId, title] = m;
-          chapters.push({
-            chapter_id: chapterId,
-            chapter_title: title.trim(),
-            url: `${targetUrl.origin}/chapters/${chapterId}`
-          });
+        // Jalur utama: API itemlist resmi (semua halaman). Fallback: payload
+        // Nuxt (maks 100 chapter). Regex lama `/chapters/{id}` sudah tidak
+        // cocok dengan markup live (daftar dirender dari data, URL /reader/).
+        let chapters = [];
+        let chaptersVia = "api";
+        try {
+          chapters = await jjapFetchChapters(origin, html, comicId);
+        } catch {
+          chapters = [];
+        }
+        if (chapters.length === 0) {
+          chapters = jjapNuxtChapters(html, origin, comicId);
+          chaptersVia = "nuxt";
         }
 
         if (chapters.length === 0) {
           return new Response(
             JSON.stringify({
               error: "No chapters found in jjaptoon series page",
-              note: "Expected <a href=\"/chapters/{id}\" data-chapter-list-id=\"...\"> links with a following <p class=\"truncate text-sm font-black text-zinc-100\"> title. The site may have changed its markup.",
+              note: "API itemlist (sign+AES) dan payload Nuxt tidak menghasilkan chapter. Protokol situs mungkin berubah.",
               debug: { comicId }
             }),
             { status: 404, headers: { ...corsHeaders(request), "Content-Type": "application/json" }}
@@ -1971,6 +2178,7 @@ export default {
           type: "series",
           comic_id: comicId,
           cover: seriesCover,
+          chapters_via: chaptersVia,
           total_chapters: chapters.length,
           chapters
         }, null, 2), { status: 200, headers: { ...corsHeaders(request), "Content-Type": "application/json" }});
@@ -2033,6 +2241,10 @@ export default {
         const chapters = episodes.map((ep) => ({
           chapter_id: ep.id,
           chapter_title: ep.title || (ep.episodeNo != null ? `${ep.episodeNo}화` : `Episode ${ep.id}`),
+          // episodeNo = nomor urut resmi API. Judul episode tidak bisa
+          // diandalkan: bisa tanpa angka ("결정") atau memuat angka lain
+          // ("선택받지 못한 자(2)").
+          chapter_num: typeof ep.episodeNo === "number" && Number.isFinite(ep.episodeNo) ? ep.episodeNo : null,
           url: `${origin}/episodes/${ep.id}`
         }));
 
@@ -2138,6 +2350,9 @@ export default {
           if (!idMatch) continue;
           chapters.push({
             chapter_id: parseInt(idMatch[1]),
+            // Nomor chapter = nomor di URL (/manga/{slug}/{n}/ atau
+            // /chapter-{n}/); live: id 336..1 sejajar dengan urutan chapter.
+            chapter_num: parseInt(idMatch[1]),
             chapter_title: rawTitle.trim(),
             url: chapterUrl
           });
@@ -2408,11 +2623,17 @@ export default {
           if (seen.has(key)) continue;
           seen.add(key);
           // chapter_slot bukan nomor tampilan (slot 421 = 第426話).
-          const visibleNumber = (title.match(/第(\d+)[话話]/) || [])[1];
+          // Slot situs 0-based (live: "第四章" di slot 3) -> fallback +1.
+          // Judul bisa memakai 话/話/回/章 atau angka Han (第四章).
+          const titleNum = title.match(/第\s*(\d+(?:\.\d+)?)\s*[话話回章]/);
+          const titleHan = titleNum ? null : title.match(/第\s*([零一二两三四五六七八九十百]+)\s*[话話回章]/);
+          const visibleNumber = titleNum
+            ? parseInt(titleNum[1], 10)
+            : (titleHan ? hipmhHanNumber(titleHan[1]) : null);
           chapters.push({
             section_slot: parseInt(sectionSlot, 10),
             chapter_slot: parseInt(chapterSlot, 10),
-            chapter_number: visibleNumber ? parseInt(visibleNumber, 10) : parseInt(chapterSlot, 10),
+            chapter_number: visibleNumber !== null ? visibleNumber : parseInt(chapterSlot, 10) + 1,
             chapter_title: title.trim(),
             url: `https://www.twmanga.com/comic/chapter/${slug}/${sectionSlot}_${chapterSlot}.html`
           });
@@ -2651,14 +2872,14 @@ export default {
 
         const chapters = data.data.chapters.map((ch) => {
           const title = ch.chapterName || "";
-          // chapter_num dari judul ("第133话" -> 133). Judul tanpa angka
-          // (mis. "天使，快人一步" untuk chapter 133) dibiarkan null dulu,
-          // lalu diisi peringkat id di bawah.
-          const numMatch = title.match(/第\s*(\d+)\s*[话話回章]/) || title.match(/^\s*(\d+)[话話回章：:\s]/);
+          // chapter_num dari judul ("第133话" -> 133, "第51.2话" -> 51.2).
+          // Judul tanpa angka / desimal (mis. "联动番外", "第35.5话") yang
+          // tak terbaca dibiarkan null dulu, lalu diisi peringkat id di bawah.
+          const numMatch = title.match(/第\s*(\d+(?:\.\d+)?)\s*[话話回章]/) || title.match(/^\s*(\d+(?:\.\d+)?)[话話回章：:\s]/);
           return {
             chapter_id: ch.id,
             chapter_title: title,
-            chapter_num: numMatch ? parseInt(numMatch[1], 10) : null,
+            chapter_num: numMatch ? parseFloat(numMatch[1]) : null,
             url: `https://www.wmanhua.com/chapter/${ch.contentId}-${ch.id}.html`
           };
         });
@@ -2887,20 +3108,28 @@ export default {
           "gi"
         );
 
-        const seen = new Set();
-        const chapters = [];
+        const byId = new Map();
+        const numberedTitle = (s) => /第\d+\s*[话話回章]/.test(s);
         let m;
         while ((m = linkRegex.exec(html)) !== null) {
           const chId = m[1];
-          if (seen.has(chId)) continue;
-          seen.add(chId);
-          const chTitle = m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
-          chapters.push({
-            chapter_id: parseInt(chId),
+          const chTitle = m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() || `Chapter ${chId}`;
+          // ID sama bisa muncul dua kali: CTA "开始阅读" (live: id 1) dan
+          // judul asli di daftar chapter — menangkan yang bernomor chapter.
+          const prev = byId.get(chId);
+          if (prev && !(!numberedTitle(prev.chapter_title) && numberedTitle(chTitle))) continue;
+          byId.set(chId, {
+            chapter_id: parseInt(chId, 10),
+            // ID numerik bukan nomor chapter (live: id 1012 = "第451回",
+            // id 1040 = "第479回") dan nomor judul tidak konsisten antar-
+            // bagian; ID naik mengikuti kronologi, jadi dipakai sebagai kunci
+            // urut (range/label frontend tetap dari judul).
+            chapter_num: parseInt(chId, 10),
             chapter_title: chTitle,
             url: `https://m.koudaimh.com/manhua/${seriesSlug}/${chId}.html`
           });
         }
+        const chapters = [...byId.values()];
 
         if (chapters.length === 0) {
           return new Response(
@@ -3054,6 +3283,13 @@ export default {
             }
           }
         } catch { /* /morechapter down: daftar halaman tetap dipakai */ }
+
+        // Nomor di judul tidak konsisten (live: "番外06", "第626话 480
+        // 天煞噬魂丹", "公告" tanpa angka) sehingga angka pertama judul bukan
+        // nomor urut aman. Urutan situs (halaman + /morechapter) konsisten
+        // terbaru -> terlama, jadi chapter_num diisi peringkat kronologis
+        // menaik (entri terakhir = 1) khusus sebagai kunci urut frontend.
+        chapters.forEach((ch, i) => { ch.chapter_num = chapters.length - i; });
 
         if (chapters.length === 0) {
           return new Response(
