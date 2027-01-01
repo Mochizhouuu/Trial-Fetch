@@ -101,6 +101,10 @@
 
     --title-color: var(--ink);
     --title-shadow: var(--pink);
+    --logo-t: #F4A5C7;
+    --logo-f: #B292DE;
+    --logo-size-sm: 36px;
+    --logo-size-lg: 56px;
     --on-accent: #3A3733;
     /* Teks di atas tombol pastel: gelap di KEDUA tema. --ink di dark theme
        terang, dulu dipakai tombol -> teks nyaris tak terbaca (1.0-1.8:1). */
@@ -255,7 +259,17 @@
   [data-theme="dark"] #theme-toggle .icon-sun{ display: block; }
   [data-theme="dark"] #theme-toggle .icon-moon{ display: none; }
 
-  header{ text-align: center; margin-bottom: 24px; }
+  header{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    margin-bottom: 24px;
+  }
+  .logo-mark{ display: block; flex: 0 0 auto; }
+  header .logo-mark{ width: var(--logo-size-lg); height: var(--logo-size-lg); }
+  .brand .logo-mark{ width: var(--logo-size-sm); height: var(--logo-size-sm); }
 
   /* ============================================================
      TAB NAVIGASI (Ambil / Cari / Tersimpan / Antrean)
@@ -1559,6 +1573,7 @@
       border-right: var(--border-soft); background: var(--bg-translucent);
     }
     .brand{
+      display: flex; align-items: center; gap: 12px;
       font-family: 'Baloo 2', sans-serif; font-weight: 800; font-size: 22px;
       padding: 4px 12px 24px; color: var(--title-color);
     }
@@ -1635,7 +1650,10 @@
      pemotong banner otomatis; disembunyikan dari tampilan. -->
 <div class="app-shell">
   <aside class="app-sidebar" aria-label="Navigasi utama">
-    <div class="brand">Trial Fetch</div>
+    <div class="brand">
+      <svg class="logo-mark" viewBox="0 0 1024 1024" aria-hidden="true"><path fill="var(--logo-t)" d="M512 206C548 206 578 232 578 266 578 296 554 318 524 318L458 318C438 318 422 334 422 354L422 762C422 794 396 820 364 820 332 820 306 794 306 762L306 438C306 412 282 398 258 412 226 430 198 456 176 484 156 510 120 490 128 454 152 342 252 246 394 216 434 208 474 206 512 206Z"/><path fill="var(--logo-f)" d="M632 222C656 226 680 232 704 242 816 286 886 376 898 480 902 514 864 532 838 510 800 478 740 442 670 422 634 412 588 432 588 476L588 538L716 538C744 538 766 560 766 588 766 616 744 638 716 638L588 638L588 762C588 794 562 820 530 820 498 820 472 794 472 762L472 388C472 366 490 350 512 350L528 350C574 350 610 314 610 268 610 242 618 220 632 222Z"/></svg>
+      <span>Trial Fetch</span>
+    </div>
     <nav class="side-nav">
       <button type="button" class="active" data-nav="ambil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg>Ambil</button>
       <button type="button" data-nav="cari"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg>Cari</button>
@@ -1667,6 +1685,7 @@
   </div>
 
   <header>
+    <svg class="logo-mark" viewBox="0 0 1024 1024" aria-hidden="true"><path fill="var(--logo-t)" d="M512 206C548 206 578 232 578 266 578 296 554 318 524 318L458 318C438 318 422 334 422 354L422 762C422 794 396 820 364 820 332 820 306 794 306 762L306 438C306 412 282 398 258 412 226 430 198 456 176 484 156 510 120 490 128 454 152 342 252 246 394 216 434 208 474 206 512 206Z"/><path fill="var(--logo-f)" d="M632 222C656 226 680 232 704 242 816 286 886 376 898 480 902 514 864 532 838 510 800 478 740 442 670 422 634 412 588 432 588 476L588 538L716 538C744 538 766 560 766 588 766 616 744 638 716 638L588 638L588 762C588 794 562 820 530 820 498 820 472 794 472 762L472 388C472 366 490 350 512 350L528 350C574 350 610 314 610 268 610 242 618 220 632 222Z"/></svg>
     <h1>Trial Fetch</h1>
   </header>
 
